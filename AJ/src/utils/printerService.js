@@ -114,15 +114,35 @@ function buildReceiptText(invoice) {
   body += line('Round off:', Number(invoice.round_off || 0).toFixed(2));
   body += `[C]================================\n`;
   body += line('<b>NET TOTAL</b>', `<b>Rs. ${Number(invoice.grand_total || 0).toFixed(2)}</b>`);
-  body += '[C]================================\n[C]Thank you, visit again!\n\n\n';
+  body += '[C]================================\n';
+  if (invoice.einvoice_status === 'generated' && invoice.irn) {
+    body += `[L]IRN: ${invoice.irn}\n`;
+    body += line('Ack No:', invoice.ack_no || '-');
+    body += line('Ack Date:', invoice.ack_date || '-');
+  }
+  if (invoice.eway_bill_status === 'generated' && invoice.eway_bill_no) {
+    body += line('E-Way Bill No:', invoice.eway_bill_no);
+    body += line('Valid Until:', invoice.eway_bill_valid_until || '-');
+  }
+  body += '[C]Thank you, visit again!\n\n\n';
   return body;
 }
 
-/** Throws on any real failure — callers must show the actual error, never a fake success. */
+/**
+ * Throws on any real failure — callers must show the actual error, never a
+ * fake success. When a real e-invoice IRN exists, the signed QR string is
+ * printed as an actual scannable QR code using the printer's own built-in
+ * QR firmware command (BluetoothEscposPrinter.printQRCode) — never a fake
+ * placeholder, and never attempted when no e-invoice has been generated.
+ */
 export async function printInvoiceReceipt(invoice) {
   await ensureConnected();
   await BluetoothEscposPrinter.printerAlign(1); // 0=left, 1=center, 2=right
   await BluetoothEscposPrinter.printText(buildReceiptText(invoice), {});
+  if (invoice.einvoice_status === 'generated' && invoice.einvoice_qr_code) {
+    await BluetoothEscposPrinter.printQRCode(invoice.einvoice_qr_code, 200, BluetoothEscposPrinter.EEC.LEVEL_L);
+    await BluetoothEscposPrinter.printText('\n', {});
+  }
   await BluetoothEscposPrinter.printText('\n\n\n', {});
 }
 

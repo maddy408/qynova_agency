@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, Printer, Ban, Search, Pencil, Trash2, Receipt, X, FileText, CheckCircle2 } from 'lucide-react';
+import { Eye, Printer, Ban, Search, Pencil, Trash2, Receipt, X, FileText, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { invoicesApi } from '../api/invoices';
 import { itemsApi } from '../api/catalog';
 import { customersApi } from '../api/parties';
@@ -23,6 +24,13 @@ const GST_STATUS_LABEL = {
   not_generated: 'Not Generated', generated: 'Generated', failed: 'Failed', cancelled: 'Cancelled',
 };
 
+/**
+ * Read-only GST filing status + manual-cancel actions. Generation itself
+ * (JSON export, official-portal upload, response import) happens on the
+ * GST Compliance page — this panel never calls a live GST/GSP API, it only
+ * reflects whatever that import last wrote onto this invoice, or lets the
+ * user mark a filing cancelled if they cancelled it on the real portal.
+ */
 function GstFilingPanel({ invoice, canManage }) {
   const queryClient = useQueryClient();
   const [transportOpen, setTransportOpen] = useState(false);
@@ -30,6 +38,10 @@ function GstFilingPanel({ invoice, canManage }) {
   const [transporterGstin, setTransporterGstin] = useState(invoice.transporter_gstin || '');
   const [distance, setDistance] = useState(invoice.transport_distance_km || '');
   const [vehicleNo, setVehicleNo] = useState(invoice.vehicle_no || '');
+  const [transportMode, setTransportMode] = useState(invoice.transport_mode || '');
+  const [vehicleType, setVehicleType] = useState(invoice.vehicle_type || 'R');
+  const [transportDocNo, setTransportDocNo] = useState(invoice.transport_doc_no || '');
+  const [transportDocDate, setTransportDocDate] = useState(invoice.transport_doc_date || '');
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState('');
 
@@ -42,7 +54,7 @@ function GstFilingPanel({ invoice, canManage }) {
       await fn();
       invalidate();
     } catch (err) {
-      setActionError(err?.response?.data?.result?.error || err?.response?.data?.error || err?.message || 'Request failed.');
+      setActionError(err?.response?.data?.error || err?.message || 'Request failed.');
     } finally {
       setBusy('');
     }
@@ -54,32 +66,35 @@ function GstFilingPanel({ invoice, canManage }) {
       transporter_gstin: transporterGstin || null,
       transport_distance_km: distance ? Number(distance) : null,
       vehicle_no: vehicleNo || null,
+      transport_mode: transportMode || null,
+      vehicle_type: vehicleType || null,
+      transport_doc_no: transportDocNo || null,
+      transport_doc_date: transportDocDate || null,
     });
     setTransportOpen(false);
   });
 
   return (
     <div className="mb-4 rounded-2xl border border-[#D5E3F7] bg-[#F8FAFD] p-4 text-xs">
-      <div className="mb-3 text-[11px] font-bold uppercase tracking-wider text-slate-600">GST Filing</div>
+      <div className="mb-3 flex items-center justify-between">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">GST Filing</span>
+        <Link to="/gst-compliance" className="flex items-center gap-1 text-[11px] font-bold text-[#2449C6] hover:underline">
+          <ShieldCheck size={12} /> Generate in GST Compliance
+        </Link>
+      </div>
 
       <div className="mb-3 flex items-center justify-between rounded-xl border border-[#D5E3F7] bg-white p-3">
         <div className="flex items-center gap-2">
           <span className="font-bold text-[#0B1B45]">E-Invoice (IRN)</span>
           <Badge variant={GST_STATUS_VARIANT[invoice.einvoice_status]}>{GST_STATUS_LABEL[invoice.einvoice_status]}</Badge>
         </div>
-        {canManage && (
-          invoice.einvoice_status === 'generated' ? (
-            <Button size="sm" variant="danger" disabled={busy === 'einvoice_cancel'} onClick={() => runAction('einvoice_cancel', () => invoicesApi.cancelEInvoice(invoice.id, 'Cancelled from Invoice Management'))}>
-              {busy === 'einvoice_cancel' ? 'Cancelling…' : 'Cancel E-Invoice'}
-            </Button>
-          ) : (
-            <Button size="sm" disabled={busy === 'einvoice'} onClick={() => runAction('einvoice', () => invoicesApi.generateEInvoice(invoice.id))} className="bg-gradient-to-r from-[#0B1B45] to-[#2449C6] text-white shadow-xs">
-              {busy === 'einvoice' ? 'Generating…' : 'Generate E-Invoice'}
-            </Button>
-          )
+        {canManage && invoice.einvoice_status === 'generated' && (
+          <Button size="sm" variant="danger" disabled={busy === 'einvoice_cancel'} onClick={() => runAction('einvoice_cancel', () => invoicesApi.cancelEInvoiceManual(invoice.id, 'Cancelled on the GST portal, reflected from Invoice Management'))}>
+            {busy === 'einvoice_cancel' ? 'Cancelling…' : 'Mark Cancelled'}
+          </Button>
         )}
       </div>
-      {invoice.irn && <div className="mb-2 text-xs font-mono text-slate-500">IRN: {invoice.irn} · Ack# {invoice.ack_no} · {invoice.ack_date}</div>}
+      {invoice.irn && <div className="mb-2 text-xs font-mono text-slate-500 break-all">IRN: {invoice.irn} · Ack# {invoice.ack_no} · {invoice.ack_date}</div>}
       {invoice.einvoice_status === 'failed' && invoice.einvoice_error && (
         <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600">{invoice.einvoice_error}</div>
       )}
@@ -92,13 +107,9 @@ function GstFilingPanel({ invoice, canManage }) {
         {canManage && (
           <div className="flex gap-2">
             <Button size="sm" variant="secondary" onClick={() => setTransportOpen((v) => !v)} className="border-[#D5E3F7]">Transport Details</Button>
-            {invoice.eway_bill_status === 'generated' ? (
-              <Button size="sm" variant="danger" disabled={busy === 'eway_cancel'} onClick={() => runAction('eway_cancel', () => invoicesApi.cancelEWayBill(invoice.id, 'Cancelled from Invoice Management'))}>
-                {busy === 'eway_cancel' ? 'Cancelling…' : 'Cancel'}
-              </Button>
-            ) : (
-              <Button size="sm" disabled={busy === 'eway'} onClick={() => runAction('eway', () => invoicesApi.generateEWayBill(invoice.id))} className="bg-gradient-to-r from-[#0B1B45] to-[#2449C6] text-white shadow-xs">
-                {busy === 'eway' ? 'Generating…' : 'Generate E-Way Bill'}
+            {invoice.eway_bill_status === 'generated' && (
+              <Button size="sm" variant="danger" disabled={busy === 'eway_cancel'} onClick={() => runAction('eway_cancel', () => invoicesApi.cancelEWayBillManual(invoice.id, 'Cancelled on the GST portal, reflected from Invoice Management'))}>
+                {busy === 'eway_cancel' ? 'Cancelling…' : 'Mark Cancelled'}
               </Button>
             )}
           </div>
@@ -116,9 +127,22 @@ function GstFilingPanel({ invoice, canManage }) {
       {transportOpen && (
         <div className="mt-3 grid grid-cols-2 gap-2.5 rounded-2xl border border-[#D5E3F7] bg-white p-3.5">
           <input className="w-full rounded-xl border border-[#D5E3F7] bg-[#F8FAFD] px-3 py-2 text-xs font-medium text-slate-800 transition focus:border-[#2449C6] focus:bg-white focus:outline-none" placeholder="Transporter name" value={transporterName} onChange={(e) => setTransporterName(e.target.value)} />
-          <input className="w-full rounded-xl border border-[#D5E3F7] bg-[#F8FAFD] px-3 py-2 text-xs font-medium text-slate-800 transition focus:border-[#2449C6] focus:bg-white focus:outline-none" placeholder="Transporter GSTIN" value={transporterGstin} onChange={(e) => setTransporterGstin(e.target.value)} />
+          <input className="w-full rounded-xl border border-[#D5E3F7] bg-[#F8FAFD] px-3 py-2 text-xs font-medium text-slate-800 transition focus:border-[#2449C6] focus:bg-white focus:outline-none" placeholder="Transporter GSTIN / ID" value={transporterGstin} onChange={(e) => setTransporterGstin(e.target.value)} />
           <input className="w-full rounded-xl border border-[#D5E3F7] bg-[#F8FAFD] px-3 py-2 text-xs font-medium text-slate-800 transition focus:border-[#2449C6] focus:bg-white focus:outline-none" type="number" placeholder="Distance (km)" value={distance} onChange={(e) => setDistance(e.target.value)} />
           <input className="w-full rounded-xl border border-[#D5E3F7] bg-[#F8FAFD] px-3 py-2 text-xs font-medium text-slate-800 transition focus:border-[#2449C6] focus:bg-white focus:outline-none" placeholder="Vehicle No" value={vehicleNo} onChange={(e) => setVehicleNo(e.target.value)} />
+          <select className="w-full rounded-xl border border-[#D5E3F7] bg-[#F8FAFD] px-3 py-2 text-xs font-medium text-slate-800 focus:border-[#2449C6] focus:bg-white focus:outline-none" value={transportMode} onChange={(e) => setTransportMode(e.target.value)}>
+            <option value="">Transport mode…</option>
+            <option value="1">Road</option>
+            <option value="2">Rail</option>
+            <option value="3">Air</option>
+            <option value="4">Ship</option>
+          </select>
+          <select className="w-full rounded-xl border border-[#D5E3F7] bg-[#F8FAFD] px-3 py-2 text-xs font-medium text-slate-800 focus:border-[#2449C6] focus:bg-white focus:outline-none" value={vehicleType} onChange={(e) => setVehicleType(e.target.value)}>
+            <option value="R">Vehicle: Regular</option>
+            <option value="O">Vehicle: Over Dimensional Cargo</option>
+          </select>
+          <input className="w-full rounded-xl border border-[#D5E3F7] bg-[#F8FAFD] px-3 py-2 text-xs font-medium text-slate-800 transition focus:border-[#2449C6] focus:bg-white focus:outline-none" placeholder="Transport doc no" value={transportDocNo} onChange={(e) => setTransportDocNo(e.target.value)} />
+          <input className="w-full rounded-xl border border-[#D5E3F7] bg-[#F8FAFD] px-3 py-2 text-xs font-medium text-slate-800 transition focus:border-[#2449C6] focus:bg-white focus:outline-none" type="date" value={transportDocDate} onChange={(e) => setTransportDocDate(e.target.value)} />
           <div className="col-span-2 flex justify-end">
             <Button size="sm" disabled={busy === 'transport'} onClick={saveTransport} className="bg-gradient-to-r from-[#0B1B45] to-[#2449C6] text-white shadow-xs">
               {busy === 'transport' ? 'Saving…' : 'Save Transport Details'}

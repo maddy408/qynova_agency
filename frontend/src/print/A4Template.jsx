@@ -1,8 +1,11 @@
+import { QRCodeSVG } from 'qrcode.react';
 import { printColors } from '../theme/colors.js';
 
 export function A4Template({ data }) {
   const { invoice, branch, tax_slabs: taxSlabs, amount_in_words: amountInWords, customer_outstanding: outstanding } = data;
   const isOutstation = invoice.invoice_format === 'outstation';
+  const einvoiceGenerated = invoice.einvoice_status === 'generated' && invoice.irn;
+  const ewayGenerated = invoice.eway_bill_status === 'generated' && invoice.eway_bill_no;
   const showFreeQtyCol = !isOutstation || (invoice.items || []).some((item) => Number(item.free_qty) > 0);
   // Non-GST bills carry tax_percent/tax_amount = 0 on every line (enforced
   // server-side in InvoiceModel::priceLine) — hide the GST-specific columns
@@ -27,9 +30,14 @@ export function A4Template({ data }) {
           )}
           <div style={{ fontWeight: 'bold', color: printColors['print-blue'] }}>BILL NO: {invoice.invoice_no || 'HELD'}</div>
           <div>DATE: {invoice.invoice_date} {invoice.vehicle_no ? `| VEHICLE NO: ${invoice.vehicle_no}` : ''}</div>
-          {isOutstation && (
+          {einvoiceGenerated && (
+            <div style={{ marginTop: 4, fontSize: 9, wordBreak: 'break-all', maxWidth: 260 }}>
+              IRN: {invoice.irn}<br />Ack No: {invoice.ack_no} | Ack Date: {invoice.ack_date}
+            </div>
+          )}
+          {ewayGenerated && (
             <div style={{ marginTop: 4, fontSize: 10 }}>
-              IRN: {invoice.irn || '-'} | Ack No: {invoice.ack_no || '-'} | Ack Date: {invoice.ack_date || '-'}
+              E-Way Bill No: {invoice.eway_bill_no} | Valid Until: {invoice.eway_bill_valid_until || '-'}
             </div>
           )}
         </div>
@@ -121,7 +129,13 @@ export function A4Template({ data }) {
         </div>
       </div>
 
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 30 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: 30 }}>
+        {einvoiceGenerated ? (
+          <div style={{ textAlign: 'center' }}>
+            <QRCodeSVG value={invoice.einvoice_qr_code} size={110} level="L" />
+            <div style={{ fontSize: 9, marginTop: 2 }}>E-Invoice QR</div>
+          </div>
+        ) : <div />}
         <div style={{ textAlign: 'center' }}>
           <div>For: {branch.print_name}</div>
           <div style={{ marginTop: 40, borderTop: `1px solid ${printColors['print-black']}`, paddingTop: 4 }}>Authorized Signatory</div>

@@ -27,7 +27,7 @@ async function renderPdf(html, fileName) {
  * surface the real error, never a fake success.
  */
 export async function downloadInvoicePdf(printData) {
-  const html = buildInvoiceHtml(printData);
+  const html = await buildInvoiceHtml(printData);
   const fileName = `invoice_${printData.invoice.invoice_no || printData.invoice.id}`;
   const filePath = await renderPdf(html, fileName);
   await Share.open({ url: `file://${filePath}`, type: 'application/pdf', failOnCancel: false });

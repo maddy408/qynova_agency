@@ -1,6 +1,10 @@
+import { QRCodeSVG } from 'qrcode.react';
+
 export function ThermalTemplate({ data }) {
   const { invoice, branch, tax_slabs: taxSlabs, amount_in_words: amountInWords, customer_outstanding: outstanding } = data;
   const isGst = invoice.bill_type !== 'non_gst';
+  const einvoiceGenerated = invoice.einvoice_status === 'generated' && invoice.irn;
+  const ewayGenerated = invoice.eway_bill_status === 'generated' && invoice.eway_bill_no;
 
   return (
     <div className="thermal-invoice">
@@ -68,6 +72,22 @@ export function ThermalTemplate({ data }) {
       <div>{amountInWords}</div>
       {outstanding !== null && outstanding !== undefined && (
         <div>Outstanding balance: Rs. {outstanding}</div>
+      )}
+      {(einvoiceGenerated || ewayGenerated) && <hr />}
+      {einvoiceGenerated && (
+        <div style={{ textAlign: 'center', fontSize: 9, wordBreak: 'break-all' }}>
+          <div>IRN: {invoice.irn}</div>
+          <div>Ack No: {invoice.ack_no} | Ack Date: {invoice.ack_date}</div>
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 4 }}>
+            <QRCodeSVG value={invoice.einvoice_qr_code} size={80} level="L" />
+          </div>
+        </div>
+      )}
+      {ewayGenerated && (
+        <div style={{ textAlign: 'center', fontSize: 9, marginTop: 4 }}>
+          <div>E-Way Bill No: {invoice.eway_bill_no}</div>
+          <div>Valid Until: {invoice.eway_bill_valid_until || '-'}</div>
+        </div>
       )}
       <div style={{ textAlign: 'center', marginTop: 6 }}>Thank you, visit again!</div>
     </div>

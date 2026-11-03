@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { View, Text, TextInput, TouchableOpacity, FlatList, Alert, StyleSheet } from 'react-native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useNavigation } from '@react-navigation/native';
 import { invoicesApi } from '../../api/invoices';
 import { itemsApi } from '../../api/catalog';
 import { customersApi } from '../../api/parties';
@@ -17,19 +18,24 @@ const GST_STATUS_COLOR = { not_generated: colors.inkMuted, generated: colors.suc
 const GST_STATUS_LABEL = { not_generated: 'Not Generated', generated: 'Generated', failed: 'Failed', cancelled: 'Cancelled' };
 
 /**
- * E-Invoice (IRN) / E-Way Bill panel — mirrors web's GstFilingPanel exactly:
- * same backend endpoints, same honest "not configured" behavior when no GSP
- * account exists (App\Services\GstEInvoiceService), never a fabricated
- * IRN/EWB number.
+ * Read-only GST filing status + manual-cancel actions. Generation itself
+ * (JSON export, official-portal upload, response import) happens on the
+ * GST Compliance screen — this modal never calls a live GST/GSP API, it
+ * only reflects whatever that import last wrote onto this invoice, or lets
+ * the user mark a filing cancelled if they cancelled it on the real portal.
  */
 function GstFilingModal({ invoiceId, onClose, canManage }) {
   const queryClient = useQueryClient();
+  const navigation = useNavigation();
   const { data: invoice } = useQuery({ queryKey: ['invoice', invoiceId], queryFn: () => invoicesApi.get(invoiceId) });
   const [transportOpen, setTransportOpen] = useState(false);
   const [transporterName, setTransporterName] = useState('');
   const [transporterGstin, setTransporterGstin] = useState('');
   const [distance, setDistance] = useState('');
   const [vehicleNo, setVehicleNo] = useState('');
+  const [transportMode, setTransportMode] = useState('');
+  const [transportDocNo, setTransportDocNo] = useState('');
+  const [transportDocDate, setTransportDocDate] = useState('');
   const [busy, setBusy] = useState('');
   const [actionError, setActionError] = useState('');
 
@@ -39,6 +45,9 @@ function GstFilingModal({ invoiceId, onClose, canManage }) {
       setTransporterGstin(invoice.transporter_gstin || '');
       setDistance(invoice.transport_distance_km ? String(invoice.transport_distance_km) : '');
       setVehicleNo(invoice.vehicle_no || '');
+      setTransportMode(invoice.transport_mode || '');
+      setTransportDocNo(invoice.transport_doc_no || '');
+      setTransportDocDate(invoice.transport_doc_date || '');
     }
   }, [invoice]);
 
@@ -53,7 +62,7 @@ function GstFilingModal({ invoiceId, onClose, canManage }) {
       await fn();
       invalidate();
     } catch (e) {
-      setActionError(e?.response?.data?.result?.error || e?.response?.data?.error || friendlyErrorMessage(e));
+      setActionError(e?.response?.data?.error || friendlyErrorMessage(e));
     } finally {
       setBusy('');
     }
@@ -65,9 +74,17 @@ function GstFilingModal({ invoiceId, onClose, canManage }) {
       transporter_gstin: transporterGstin || null,
       transport_distance_km: distance ? Number(distance) : null,
       vehicle_no: vehicleNo || null,
+      transport_mode: transportMode || null,
+      transport_doc_no: transportDocNo || null,
+      transport_doc_date: transportDocDate || null,
     });
     setTransportOpen(false);
   });
+
+  const openGstCompliance = () => {
+    onClose();
+    navigation.navigate('GstCompliance');
+  };
 
   return (
     <FormModal
@@ -76,6 +93,10 @@ function GstFilingModal({ invoiceId, onClose, canManage }) {
       onClose={onClose}
       footer={<TouchableOpacity style={formStyles.secondaryBtn} onPress={onClose}><Text style={formStyles.secondaryBtnText}>Close</Text></TouchableOpacity>}
     >
+      <TouchableOpacity onPress={openGstCompliance}>
+        <Text style={styles.gstComplianceLink}>Generate in GST Compliance →</Text>
+      </TouchableOpacity>
+
       <Text style={formStyles.label}>E-Invoice (IRN)</Text>
       <Text style={{ color: GST_STATUS_COLOR[invoice.einvoice_status], fontWeight: '700', marginBottom: 8 }}>
         {GST_STATUS_LABEL[invoice.einvoice_status]}
@@ -86,16 +107,10 @@ function GstFilingModal({ invoiceId, onClose, canManage }) {
       {invoice.einvoice_status === 'failed' && invoice.einvoice_error ? (
         <Text style={{ color: colors.danger, fontSize: 12, marginTop: 4 }}>{invoice.einvoice_error}</Text>
       ) : null}
-      {canManage && (
-        invoice.einvoice_status === 'generated' ? (
-          <TouchableOpacity style={[formStyles.secondaryBtn, styles.gstBtn, busy === 'einvoice_cancel' && formStyles.disabled]} disabled={busy === 'einvoice_cancel'} onPress={() => runAction('einvoice_cancel', () => invoicesApi.cancelEInvoice(invoiceId, 'Cancelled from mobile'))}>
-            <Text style={formStyles.secondaryBtnText}>{busy === 'einvoice_cancel' ? 'Cancelling…' : 'Cancel E-Invoice'}</Text>
-          </TouchableOpacity>
-        ) : (
-          <TouchableOpacity style={[formStyles.primaryBtn, styles.gstBtn, busy === 'einvoice' && formStyles.disabled]} disabled={busy === 'einvoice'} onPress={() => runAction('einvoice', () => invoicesApi.generateEInvoice(invoiceId))}>
-            <Text style={formStyles.primaryBtnText}>{busy === 'einvoice' ? 'Generating…' : 'Generate E-Invoice'}</Text>
-          </TouchableOpacity>
-        )
+      {canManage && invoice.einvoice_status === 'generated' && (
+        <TouchableOpacity style={[formStyles.secondaryBtn, styles.gstBtn, busy === 'einvoice_cancel' && formStyles.disabled]} disabled={busy === 'einvoice_cancel'} onPress={() => runAction('einvoice_cancel', () => invoicesApi.cancelEInvoiceManual(invoiceId, 'Cancelled on the GST portal, reflected from mobile'))}>
+          <Text style={formStyles.secondaryBtnText}>{busy === 'einvoice_cancel' ? 'Marking…' : 'Mark Cancelled'}</Text>
+        </TouchableOpacity>
       )}
 
       <Text style={[formStyles.label, { marginTop: 20 }]}>E-Way Bill</Text>
@@ -116,21 +131,20 @@ function GstFilingModal({ invoiceId, onClose, canManage }) {
           {transportOpen && (
             <View style={{ marginTop: 8 }}>
               <TextInput value={transporterName} onChangeText={setTransporterName} placeholder="Transporter name" style={formStyles.input} />
-              <TextInput value={transporterGstin} onChangeText={setTransporterGstin} placeholder="Transporter GSTIN" style={[formStyles.input, { marginTop: 8 }]} />
+              <TextInput value={transporterGstin} onChangeText={setTransporterGstin} placeholder="Transporter GSTIN / ID" style={[formStyles.input, { marginTop: 8 }]} />
               <TextInput value={distance} onChangeText={setDistance} placeholder="Distance (km)" keyboardType="numeric" style={[formStyles.input, { marginTop: 8 }]} />
               <TextInput value={vehicleNo} onChangeText={setVehicleNo} placeholder="Vehicle No" style={[formStyles.input, { marginTop: 8 }]} />
+              <TextInput value={transportMode} onChangeText={setTransportMode} placeholder="Transport mode (1 Road / 2 Rail / 3 Air / 4 Ship)" style={[formStyles.input, { marginTop: 8 }]} />
+              <TextInput value={transportDocNo} onChangeText={setTransportDocNo} placeholder="Transport doc no" style={[formStyles.input, { marginTop: 8 }]} />
+              <TextInput value={transportDocDate} onChangeText={setTransportDocDate} placeholder="Transport doc date (YYYY-MM-DD)" style={[formStyles.input, { marginTop: 8 }]} />
               <TouchableOpacity style={[formStyles.primaryBtn, styles.gstBtn, busy === 'transport' && formStyles.disabled]} disabled={busy === 'transport'} onPress={saveTransport}>
                 <Text style={formStyles.primaryBtnText}>{busy === 'transport' ? 'Saving…' : 'Save Transport Details'}</Text>
               </TouchableOpacity>
             </View>
           )}
-          {invoice.eway_bill_status === 'generated' ? (
-            <TouchableOpacity style={[formStyles.secondaryBtn, styles.gstBtn, busy === 'eway_cancel' && formStyles.disabled]} disabled={busy === 'eway_cancel'} onPress={() => runAction('eway_cancel', () => invoicesApi.cancelEWayBill(invoiceId, 'Cancelled from mobile'))}>
-              <Text style={formStyles.secondaryBtnText}>{busy === 'eway_cancel' ? 'Cancelling…' : 'Cancel E-Way Bill'}</Text>
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity style={[formStyles.primaryBtn, styles.gstBtn, busy === 'eway' && formStyles.disabled]} disabled={busy === 'eway'} onPress={() => runAction('eway', () => invoicesApi.generateEWayBill(invoiceId))}>
-              <Text style={formStyles.primaryBtnText}>{busy === 'eway' ? 'Generating…' : 'Generate E-Way Bill'}</Text>
+          {invoice.eway_bill_status === 'generated' && (
+            <TouchableOpacity style={[formStyles.secondaryBtn, styles.gstBtn, busy === 'eway_cancel' && formStyles.disabled]} disabled={busy === 'eway_cancel'} onPress={() => runAction('eway_cancel', () => invoicesApi.cancelEWayBillManual(invoiceId, 'Cancelled on the GST portal, reflected from mobile'))}>
+              <Text style={formStyles.secondaryBtnText}>{busy === 'eway_cancel' ? 'Marking…' : 'Mark Cancelled'}</Text>
             </TouchableOpacity>
           )}
         </>
@@ -352,6 +366,7 @@ export function InvoiceManagementScreen() {
 
 const styles = StyleSheet.create({
   gstBtn: { marginTop: 8 },
+  gstComplianceLink: { color: colors.gold, fontWeight: '700', fontSize: 13, marginBottom: 12 },
   screen: { flex: 1, backgroundColor: colors.page },
   search: { margin: 12, backgroundColor: colors.card, borderRadius: 10, borderWidth: 1, borderColor: colors.borderSoft, padding: 10 },
   empty: { textAlign: 'center', color: colors.inkMuted, marginTop: 40 },

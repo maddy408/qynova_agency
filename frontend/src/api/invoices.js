@@ -19,8 +19,6 @@ export const invoicesApi = {
   returnableItems: async (id) => (await apiClient.get(`/invoices/${id}/returnable-items`)).data,
 
   updateTransport: async (id, data) => (await apiClient.put(`/invoices/${id}/transport`, data)).data,
-  generateEInvoice: async (id) => (await apiClient.post(`/invoices/${id}/einvoice/generate`)).data,
-  cancelEInvoice: async (id, reason) => (await apiClient.post(`/invoices/${id}/einvoice/cancel`, { reason })).data,
-  generateEWayBill: async (id) => (await apiClient.post(`/invoices/${id}/ewaybill/generate`)).data,
-  cancelEWayBill: async (id, reason) => (await apiClient.post(`/invoices/${id}/ewaybill/cancel`, { reason })).data,
+  cancelEInvoiceManual: async (id, reason) => (await apiClient.post(`/invoices/${id}/einvoice/cancel-manual`, { reason })).data,
+  cancelEWayBillManual: async (id, reason) => (await apiClient.post(`/invoices/${id}/ewaybill/cancel-manual`, { reason })).data,
 };

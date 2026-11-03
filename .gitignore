@@ -8,6 +8,7 @@ backend/.env.*
 !backend/.env.example
 backend/public/uploads/
 backend/storage_test/
+backend/storage/gst/
 backend/*.log
 backend/cache/
 backend/tmp/

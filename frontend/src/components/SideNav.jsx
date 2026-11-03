@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   LayoutDashboard, ShoppingCart, Package, Users, Truck, Warehouse, RotateCcw,
   Receipt, BarChart3, Settings as SettingsIcon, LogOut, MapPin, FileText,
-  ClipboardList, X, Shield, ChevronRight, Menu
+  ClipboardList, X, Shield, ChevronRight, Menu, ShieldCheck
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.jsx';
 import { usePermission } from '../hooks/usePermission';
@@ -126,6 +126,7 @@ export function SideNav({ isOpen, onToggle, onClose }) {
   const canOrders = usePermission(['orders.create_prebooking', 'orders.create_purchase_indent', 'orders.approve_purchase_request', 'orders.manage_prebooking_status']);
   const canInventory = usePermission('inventory.view_stock');
   const canReports = usePermission('reports.view_all');
+  const canGstCompliance = usePermission('pos.manage_gst_filing');
 
   return (
     <>
@@ -234,6 +235,10 @@ export function SideNav({ isOpen, onToggle, onClose }) {
 
           {canPos && (
             <SideNavItem to="/invoices" label="Invoices" icon={FileText} activePaths={['/invoices']} />
+          )}
+
+          {canGstCompliance && (
+            <SideNavItem to="/gst-compliance" label="GST Compliance" icon={ShieldCheck} activePaths={['/gst-compliance']} />
           )}
 
           {canInventory && (

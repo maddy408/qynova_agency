@@ -187,7 +187,7 @@ $router->delete('/api/cities/{id}', fn ($id) => $cities->destroy($id));
 $customers = new BranchScopedCrudController(
     $pdo, 'customers',
     ['branch_id', 'city_id', 'route_id', 'ledger_name', 'print_name', 'customer_group', 'phone', 'gstin', 'address',
-     'doj', 'dob', 'pricing_type', 'credit_limit', 'opening_balance', 'is_local_customer', 'status'],
+     'pincode', 'doj', 'dob', 'pricing_type', 'credit_limit', 'opening_balance', 'is_local_customer', 'status'],
     'parties.manage_customers',
     onCreated: function ($id, $saved, $claims) use ($pdo) {
         // opening_balance is just a number on the row until it's actually
@@ -255,11 +255,29 @@ $router->post('/api/invoices/{id}/cancel', fn ($id) => $invoiceController->cance
 $router->post('/api/invoices/{id}/delete', fn ($id) => $invoiceController->deleteCompleted($id));
 $router->get('/api/invoices/{id}/print', fn ($id) => $invoiceController->print($id));
 $router->put('/api/invoices/{id}/transport', fn ($id) => $invoiceController->updateTransportDetails($id));
-$router->post('/api/invoices/{id}/einvoice/generate', fn ($id) => $invoiceController->generateEInvoice($id));
-$router->post('/api/invoices/{id}/einvoice/cancel', fn ($id) => $invoiceController->cancelEInvoice($id));
-$router->post('/api/invoices/{id}/ewaybill/generate', fn ($id) => $invoiceController->generateEWayBill($id));
-$router->post('/api/invoices/{id}/ewaybill/cancel', fn ($id) => $invoiceController->cancelEWayBill($id));
+$router->post('/api/invoices/{id}/einvoice/cancel-manual', fn ($id) => $invoiceController->cancelEInvoiceManual($id));
+$router->post('/api/invoices/{id}/ewaybill/cancel-manual', fn ($id) => $invoiceController->cancelEWayBillManual($id));
 $router->get('/api/invoices/{id}/returnable-items', fn ($id) => $invoiceController->returnableItems($id));
+
+// ---------------------------------------------------------------
+// GST Compliance — manual E-Invoice / E-Way Bill JSON export & official
+// portal response import (no direct GSP/API integration — see
+// App\Controllers\GstComplianceController and App\Services\Gst*).
+// ---------------------------------------------------------------
+$gstCompliance = new \App\Controllers\GstComplianceController($pdo);
+$router->get('/api/gst/invoices', fn () => $gstCompliance->eligibleInvoices());
+$router->post('/api/gst/einvoice/validate', fn () => $gstCompliance->validateEinvoice());
+$router->post('/api/gst/einvoice/export', fn () => $gstCompliance->exportEinvoice());
+$router->get('/api/gst/einvoice/preview/{id}', fn ($id) => $gstCompliance->previewEinvoice($id));
+$router->post('/api/gst/einvoice/import', fn () => $gstCompliance->importEinvoice());
+$router->post('/api/gst/ewaybill/validate', fn () => $gstCompliance->validateEwaybill());
+$router->post('/api/gst/ewaybill/export', fn () => $gstCompliance->exportEwaybill());
+$router->get('/api/gst/ewaybill/preview/{id}', fn ($id) => $gstCompliance->previewEwaybill($id));
+$router->post('/api/gst/ewaybill/import', fn () => $gstCompliance->importEwaybill());
+$router->get('/api/gst/exports', fn () => $gstCompliance->exportHistory());
+$router->get('/api/gst/exports/{id}/download', fn ($id) => $gstCompliance->downloadExport($id));
+$router->get('/api/gst/imports', fn () => $gstCompliance->importHistory());
+$router->get('/api/gst/imports/{id}/error-report', fn ($id) => $gstCompliance->importErrorReport($id));
 
 // ---------------------------------------------------------------
 // Purchasing & Inventory Ops (Phase 4)

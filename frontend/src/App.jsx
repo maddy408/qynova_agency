@@ -20,6 +20,7 @@ import { StaffPermissions } from './pages/StaffPermissions.jsx';
 import { Settings } from './pages/Settings.jsx';
 import { Branches } from './pages/Branches.jsx';
 import { PriceAdjustment } from './pages/PriceAdjustment.jsx';
+import { GstCompliance } from './pages/GstCompliance.jsx';
 
 function Protected({ children }) {
   return (
@@ -43,6 +44,7 @@ export default function App() {
       <Route path="/inventory" element={<Protected><Inventory /></Protected>} />
       <Route path="/returns" element={<Protected><Returns /></Protected>} />
       <Route path="/invoices" element={<Protected><InvoiceManagement /></Protected>} />
+      <Route path="/gst-compliance" element={<Protected><GstCompliance /></Protected>} />
       <Route path="/collections" element={<Protected><Collections /></Protected>} />
       <Route path="/cash-handover" element={<Protected><CashHandover /></Protected>} />
       <Route path="/expenses" element={<Protected><Expenses /></Protected>} />

@@ -10,7 +10,6 @@ use App\Middleware\JwtAuthMiddleware;
 use App\Middleware\PermissionMiddleware;
 use App\Models\InvoiceModel;
 use App\Services\CreditLedgerService;
-use App\Services\GstEInvoiceService;
 use PDO;
 
 class InvoiceController
@@ -241,13 +240,15 @@ class InvoiceController
     }
 
     // -------------------------------------------------------------
-    // GST E-Invoice (IRN) / E-Way Bill (section 10) — see
-    // App\Services\GstEInvoiceService for the honest "not configured until
-    // real GSP credentials exist" behavior. These endpoints never fabricate
-    // a success; they surface exactly what the service returns.
+    // GST E-Invoice (IRN) / E-Way Bill — manual official-portal JSON
+    // export/import workflow lives in GstComplianceController +
+    // App\Services\Gst*. This controller only still owns: saving the
+    // transport details an E-Way Bill needs, and a manual "mark
+    // cancelled" action for when the user cancelled the real IRN/EWB on
+    // the government portal itself (no live API call is ever made).
     // -------------------------------------------------------------
 
-    /** PUT /api/invoices/{id}/transport — transporter details an E-Way Bill needs, saved before generating. */
+    /** PUT /api/invoices/{id}/transport — transporter + E-Way Bill transit details, saved before export. */
     public function updateTransportDetails(string $id): void
     {
         $claims = JwtAuthMiddleware::authenticate();
@@ -257,154 +258,58 @@ class InvoiceController
         $body = json_decode(file_get_contents('php://input'), true) ?? [];
         $stmt = $this->pdo->prepare(
             'UPDATE invoices SET transporter_name = :name, transporter_gstin = :gstin,
-                transport_distance_km = :distance, vehicle_no = :vehicle_no WHERE id = :id'
+                transport_distance_km = :distance, vehicle_no = :vehicle_no,
+                transport_mode = :transport_mode, vehicle_type = :vehicle_type,
+                transport_doc_no = :transport_doc_no, transport_doc_date = :transport_doc_date,
+                eway_supply_type = :eway_supply_type, eway_sub_supply_type = :eway_sub_supply_type,
+                place_of_supply_state_code = :place_of_supply_state_code
+             WHERE id = :id'
         );
         $stmt->execute([
             'name' => $body['transporter_name'] ?? null,
             'gstin' => $body['transporter_gstin'] ?? null,
             'distance' => isset($body['transport_distance_km']) ? (int) $body['transport_distance_km'] : null,
             'vehicle_no' => $body['vehicle_no'] ?? null,
+            'transport_mode' => $body['transport_mode'] ?? null,
+            'vehicle_type' => $body['vehicle_type'] ?? null,
+            'transport_doc_no' => $body['transport_doc_no'] ?? null,
+            'transport_doc_date' => $body['transport_doc_date'] ?? null,
+            'eway_supply_type' => $body['eway_supply_type'] ?? 'O',
+            'eway_sub_supply_type' => $body['eway_sub_supply_type'] ?? null,
+            'place_of_supply_state_code' => $body['place_of_supply_state_code'] ?? null,
             'id' => (int) $id,
         ]);
         Response::json($this->invoices->find((int) $id));
     }
 
-    public function generateEInvoice(string $id): void
+    /** POST /api/invoices/{id}/einvoice/cancel-manual — the user cancelled the real IRN on the GST portal; this just reflects that status here. No API call is made. */
+    public function cancelEInvoiceManual(string $id): void
     {
         $claims = JwtAuthMiddleware::authenticate();
         PermissionMiddleware::require($claims, 'pos.manage_gst_filing');
         $invoice = $this->requireOwnedInvoice($claims, (int) $id);
-        $customer = $this->fetchCustomer($invoice['customer_id'] ?? null);
-
-        $service = new GstEInvoiceService($this->pdo);
-        $eligibility = $service->checkEinvoiceEligibility($invoice, $customer);
-        if (!$eligibility['eligible']) {
-            Response::error(implode(' ', $eligibility['reasons']), 422);
+        if (($invoice['einvoice_status'] ?? null) !== 'generated') {
+            Response::error('This invoice has no generated e-invoice to cancel.', 422);
         }
-
-        $branch = $this->fetchBranch((int) $invoice['branch_id']);
-        $result = $service->generateEInvoice($invoice, $invoice['items'], $customer, $branch);
-        $this->applyEInvoiceResult((int) $id, $result);
-        Response::json(['result' => $result, 'invoice' => $this->invoices->find((int) $id)], $result['success'] ? 200 : 422);
-    }
-
-    public function cancelEInvoice(string $id): void
-    {
-        $claims = JwtAuthMiddleware::authenticate();
-        PermissionMiddleware::require($claims, 'pos.manage_gst_filing');
-        $invoice = $this->requireOwnedInvoice($claims, (int) $id);
         $body = json_decode(file_get_contents('php://input'), true) ?? [];
-
-        $service = new GstEInvoiceService($this->pdo);
-        $result = $service->cancelEInvoice($invoice, (string) ($body['reason'] ?? 'Cancelled by user'));
-        if ($result['success']) {
-            $this->pdo->prepare('UPDATE invoices SET einvoice_status = \'cancelled\' WHERE id = :id')->execute(['id' => (int) $id]);
-        } else {
-            $this->pdo->prepare('UPDATE invoices SET einvoice_error = :err WHERE id = :id')
-                ->execute(['err' => substr($result['error'] ?? '', 0, 500), 'id' => (int) $id]);
-        }
-        Response::json(['result' => $result, 'invoice' => $this->invoices->find((int) $id)], $result['success'] ? 200 : 422);
+        $stmt = $this->pdo->prepare('UPDATE invoices SET einvoice_status = \'cancelled\', einvoice_error = :reason WHERE id = :id');
+        $stmt->execute(['reason' => substr((string) ($body['reason'] ?? 'Cancelled by user'), 0, 500), 'id' => (int) $id]);
+        Response::json($this->invoices->find((int) $id));
     }
 
-    public function generateEWayBill(string $id): void
+    /** POST /api/invoices/{id}/ewaybill/cancel-manual — same, for a manually-cancelled E-Way Bill. */
+    public function cancelEWayBillManual(string $id): void
     {
         $claims = JwtAuthMiddleware::authenticate();
         PermissionMiddleware::require($claims, 'pos.manage_gst_filing');
         $invoice = $this->requireOwnedInvoice($claims, (int) $id);
-        $customer = $this->fetchCustomer($invoice['customer_id'] ?? null);
-
-        $service = new GstEInvoiceService($this->pdo);
-        $eligibility = $service->checkEwayBillEligibility($invoice, $customer);
-        if (!$eligibility['eligible']) {
-            Response::error(implode(' ', $eligibility['reasons']), 422);
+        if (($invoice['eway_bill_status'] ?? null) !== 'generated') {
+            Response::error('This invoice has no generated E-Way Bill to cancel.', 422);
         }
-
-        $branch = $this->fetchBranch((int) $invoice['branch_id']);
-        $result = $service->generateEWayBill($invoice, $invoice['items'], $customer, $branch);
-        $this->applyEWayBillResult((int) $id, $result);
-        Response::json(['result' => $result, 'invoice' => $this->invoices->find((int) $id)], $result['success'] ? 200 : 422);
-    }
-
-    public function cancelEWayBill(string $id): void
-    {
-        $claims = JwtAuthMiddleware::authenticate();
-        PermissionMiddleware::require($claims, 'pos.manage_gst_filing');
-        $invoice = $this->requireOwnedInvoice($claims, (int) $id);
         $body = json_decode(file_get_contents('php://input'), true) ?? [];
-
-        $service = new GstEInvoiceService($this->pdo);
-        $result = $service->cancelEWayBill($invoice, (string) ($body['reason'] ?? 'Cancelled by user'));
-        if ($result['success']) {
-            $this->pdo->prepare('UPDATE invoices SET eway_bill_status = \'cancelled\' WHERE id = :id')->execute(['id' => (int) $id]);
-        } else {
-            $this->pdo->prepare('UPDATE invoices SET eway_bill_error = :err WHERE id = :id')
-                ->execute(['err' => substr($result['error'] ?? '', 0, 500), 'id' => (int) $id]);
-        }
-        Response::json(['result' => $result, 'invoice' => $this->invoices->find((int) $id)], $result['success'] ? 200 : 422);
-    }
-
-    private function applyEInvoiceResult(int $invoiceId, array $result): void
-    {
-        if ($result['success']) {
-            $stmt = $this->pdo->prepare(
-                'UPDATE invoices SET einvoice_status = \'generated\', irn = :irn, ack_no = :ack_no,
-                    ack_date = :ack_date, einvoice_qr_code = :qr, einvoice_error = NULL,
-                    einvoice_raw_response = :raw WHERE id = :id'
-            );
-            $stmt->execute([
-                'irn' => $result['irn'] ?? null,
-                'ack_no' => $result['ack_no'] ?? null,
-                'ack_date' => !empty($result['ack_date']) ? date('Y-m-d', strtotime($result['ack_date'])) : null,
-                'qr' => $result['qr_code'] ?? null,
-                'raw' => $result['raw_response'] ?? null,
-                'id' => $invoiceId,
-            ]);
-        } else {
-            $stmt = $this->pdo->prepare(
-                'UPDATE invoices SET einvoice_status = \'failed\', einvoice_error = :err, einvoice_raw_response = :raw WHERE id = :id'
-            );
-            $stmt->execute(['err' => substr($result['error'] ?? 'Unknown error', 0, 500), 'raw' => $result['raw_response'] ?? null, 'id' => $invoiceId]);
-        }
-    }
-
-    private function applyEWayBillResult(int $invoiceId, array $result): void
-    {
-        if ($result['success']) {
-            $stmt = $this->pdo->prepare(
-                'UPDATE invoices SET eway_bill_status = \'generated\', eway_bill_no = :no,
-                    eway_bill_date = :date, eway_bill_valid_until = :valid, eway_bill_error = NULL,
-                    eway_bill_raw_response = :raw WHERE id = :id'
-            );
-            $stmt->execute([
-                'no' => $result['eway_bill_no'] ?? null,
-                'date' => !empty($result['eway_bill_date']) ? date('Y-m-d H:i:s', strtotime($result['eway_bill_date'])) : null,
-                'valid' => !empty($result['valid_until']) ? date('Y-m-d H:i:s', strtotime($result['valid_until'])) : null,
-                'raw' => $result['raw_response'] ?? null,
-                'id' => $invoiceId,
-            ]);
-        } else {
-            $stmt = $this->pdo->prepare(
-                'UPDATE invoices SET eway_bill_status = \'failed\', eway_bill_error = :err, eway_bill_raw_response = :raw WHERE id = :id'
-            );
-            $stmt->execute(['err' => substr($result['error'] ?? 'Unknown error', 0, 500), 'raw' => $result['raw_response'] ?? null, 'id' => $invoiceId]);
-        }
-    }
-
-    private function fetchCustomer(?int $customerId): ?array
-    {
-        if ($customerId === null) {
-            return null;
-        }
-        $stmt = $this->pdo->prepare('SELECT * FROM customers WHERE id = :id');
-        $stmt->execute(['id' => $customerId]);
-        return $stmt->fetch() ?: null;
-    }
-
-    private function fetchBranch(int $branchId): array
-    {
-        $stmt = $this->pdo->prepare('SELECT * FROM branches WHERE id = :id');
-        $stmt->execute(['id' => $branchId]);
-        return $stmt->fetch() ?: [];
+        $stmt = $this->pdo->prepare('UPDATE invoices SET eway_bill_status = \'cancelled\', eway_bill_error = :reason WHERE id = :id');
+        $stmt->execute(['reason' => substr((string) ($body['reason'] ?? 'Cancelled by user'), 0, 500), 'id' => (int) $id]);
+        Response::json($this->invoices->find((int) $id));
     }
 
     /** GET /api/invoices/{id}/print — everything a print template needs, pre-computed. */

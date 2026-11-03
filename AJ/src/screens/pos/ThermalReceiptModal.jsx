@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Modal, View, Text, ScrollView, TouchableOpacity, StyleSheet, Share, Alert, ActivityIndicator } from 'react-native';
+import QRCode from 'react-native-qrcode-svg';
 import { Icon } from '../../components/Icon';
 import { colors } from '../../theme/colors';
 import { printInvoiceReceipt, getConfiguredPrinter } from '../../utils/printerService';
@@ -19,6 +20,8 @@ export function ThermalReceiptModal({ visible, invoice, onClose }) {
   const dateStr = invoice.invoice_date || new Date().toLocaleDateString();
   const customerName = invoice.customer_name || 'Walk-in Customer';
   const paymentStatus = (invoice.payment_status || 'PAID').toUpperCase();
+  const einvoiceGenerated = invoice.einvoice_status === 'generated' && invoice.irn;
+  const ewayGenerated = invoice.eway_bill_status === 'generated' && invoice.eway_bill_no;
 
   // Share receipt text handler
   const handleShare = async () => {
@@ -199,6 +202,25 @@ export function ThermalReceiptModal({ visible, invoice, onClose }) {
                   <Text style={styles.grandVal}>Rs. {grandTotal}</Text>
                 </View>
               </View>
+
+              {(einvoiceGenerated || ewayGenerated) && <View style={styles.dividerDashed} />}
+
+              {einvoiceGenerated && (
+                <View style={styles.gstBox}>
+                  <Text style={styles.gstLine} numberOfLines={1}>IRN: {invoice.irn}</Text>
+                  <Text style={styles.gstLine}>Ack No: {invoice.ack_no || '-'} · Ack Date: {invoice.ack_date || '-'}</Text>
+                  <View style={{ alignItems: 'center', marginTop: 8 }}>
+                    <QRCode value={invoice.einvoice_qr_code} size={90} />
+                    <Text style={styles.gstQrLabel}>E-Invoice QR</Text>
+                  </View>
+                </View>
+              )}
+              {ewayGenerated && (
+                <View style={styles.gstBox}>
+                  <Text style={styles.gstLine}>E-Way Bill No: {invoice.eway_bill_no}</Text>
+                  <Text style={styles.gstLine}>Valid Until: {invoice.eway_bill_valid_until || '-'}</Text>
+                </View>
+              )}
 
               <View style={styles.dividerDashed} />
 
@@ -425,6 +447,19 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '900',
     color: '#000',
+  },
+  gstBox: {
+    marginTop: 6,
+  },
+  gstLine: {
+    fontSize: 10,
+    color: '#333',
+    textAlign: 'center',
+  },
+  gstQrLabel: {
+    fontSize: 9,
+    color: '#666',
+    marginTop: 2,
   },
   barcodeBox: {
     alignItems: 'center',

@@ -48,6 +48,7 @@ function CustomersPanel({ canManage }) {
   const [isActive, setIsActive] = useState(true);
   const [gstin, setGstin] = useState('');
   const [address, setAddress] = useState('');
+  const [pincode, setPincode] = useState('');
   const [customerGroup, setCustomerGroup] = useState('');
   const [openingBalance, setOpeningBalance] = useState('0');
   const [doj, setDoj] = useState('');
@@ -103,6 +104,7 @@ function CustomersPanel({ canManage }) {
     setIsActive(true);
     setGstin('');
     setAddress('');
+    setPincode('');
     setCustomerGroup('');
     setOpeningBalance('0');
     setDoj('');
@@ -127,6 +129,7 @@ function CustomersPanel({ canManage }) {
     setIsActive(item.status === 'inactive' || item.is_active === 0 || item.is_active === false ? false : true);
     setGstin(item.gstin || '');
     setAddress(item.address || '');
+    setPincode(item.pincode || '');
     setCustomerGroup(item.customer_group || '');
     setOpeningBalance(String(item.opening_balance ?? '0'));
     setDoj(item.doj || '');
@@ -163,6 +166,7 @@ function CustomersPanel({ canManage }) {
       status: isActive ? 'active' : 'inactive',
       gstin: trimmedGstin || null,
       address: address.trim() || null,
+      pincode: pincode.trim() || null,
       customer_group: customerGroup.trim() || null,
       doj: doj || null,
       dob: dob || null,
@@ -344,6 +348,19 @@ function CustomersPanel({ canManage }) {
                 disabled={!canManage}
                 className="w-full rounded-xl border border-[#D5E3F7] bg-white px-3.5 py-2 text-sm font-medium text-[#0B1B45] shadow-xs outline-none transition focus:border-[#2449C6] focus:ring-2 focus:ring-[#2449C6]/15"
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-[#0B1B45] mb-1">Pincode</label>
+              <input
+                type="text"
+                value={pincode}
+                onChange={(e) => setPincode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                placeholder="e.g., 600001"
+                disabled={!canManage}
+                className="w-full rounded-xl border border-[#D5E3F7] bg-white px-3.5 py-2 text-sm font-medium text-[#0B1B45] shadow-xs outline-none transition focus:border-[#2449C6] focus:ring-2 focus:ring-[#2449C6]/15"
+              />
+              <p className="mt-1 text-[11px] font-medium text-slate-400">Required for E-Invoice / E-Way Bill export on GST invoices.</p>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">

@@ -8,6 +8,7 @@ import { LoginScreen } from '../screens/auth/LoginScreen';
 import { DashboardScreen } from '../screens/dashboard/DashboardScreen';
 import { POSScreen } from '../screens/pos/POSScreen';
 import { InvoiceManagementScreen } from '../screens/pos/InvoiceManagementScreen';
+import { GstComplianceScreen } from '../screens/pos/GstComplianceScreen';
 import { CatalogScreen } from '../screens/products/CatalogScreen';
 import { PartiesScreen } from '../screens/customers/PartiesScreen';
 import { PurchasingScreen } from '../screens/purchases/PurchasingScreen';
@@ -40,6 +41,7 @@ const SCREEN_COMPONENTS = {
   Inventory: InventoryScreen,
   Returns: ReturnsScreen,
   Invoices: InvoiceManagementScreen,
+  GstCompliance: GstComplianceScreen,
   Collections: CollectionsScreen,
   CashHandover: CashHandoverScreen,
   Expenses: ExpensesScreen,

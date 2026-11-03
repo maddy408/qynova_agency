@@ -8,6 +8,7 @@ export const NAV_ITEMS = [
   { key: 'Inventory', label: 'Inventory', perm: 'inventory.view_stock', icon: 'Inventory' },
   { key: 'Returns', label: 'Returns', perm: 'returns.sales_return', icon: 'Returns' },
   { key: 'Invoices', label: 'Invoices', perm: 'pos.access', icon: 'Invoices' },
+  { key: 'GstCompliance', label: 'GST Compliance', perm: 'pos.manage_gst_filing', icon: 'shield' },
   { key: 'Collections', label: 'Collections', perm: 'collections.field_collection_entry', icon: 'Collections' },
   { key: 'CashHandover', label: 'Cash Handover', perm: 'handover.submit_cash_handover', icon: 'CashHandover' },
   { key: 'Expenses', label: 'Expenses', perm: 'expenses.manage', icon: 'Expenses' },
