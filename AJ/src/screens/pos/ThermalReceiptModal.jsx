@@ -1,18 +1,38 @@
 import React, { useState } from 'react';
 import { Modal, View, Text, ScrollView, TouchableOpacity, StyleSheet, Share, Alert, ActivityIndicator } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
+import { useQuery } from '@tanstack/react-query';
 import { Icon } from '../../components/Icon';
 import { colors } from '../../theme/colors';
 import { printInvoiceReceipt, getConfiguredPrinter } from '../../utils/printerService';
 import { downloadInvoicePdf } from '../../utils/pdfService';
 import { invoicesApi } from '../../api/invoices';
+import { settingsApi } from '../../api/admin';
 import { friendlyErrorMessage } from '../../api/client';
 
 export function ThermalReceiptModal({ visible, invoice, onClose }) {
   const [printing, setPrinting] = useState(false);
   const [downloading, setDownloading] = useState(false);
 
+  const branchQuery = useQuery({
+    queryKey: ['settings-branch'],
+    queryFn: settingsApi.getBranch,
+    enabled: visible,
+  });
+
+  const printQuery = useQuery({
+    queryKey: ['settings-print'],
+    queryFn: settingsApi.getPrint,
+    enabled: visible,
+  });
+
   if (!visible || !invoice) return null;
+
+  const branch = invoice.branch || branchQuery.data || {};
+  const printSettings = invoice.print_settings || printQuery.data || {};
+  const shopTitle = branch.print_name || branch.branch_name || 'AJ AGENCY';
+  const shopAddress = branch.address_line1 ? (branch.address_line1 + (branch.city ? `, ${branch.city}` : '')) : '';
+  const shopContact = [branch.gstin ? `GSTIN: ${branch.gstin}` : '', branch.phone ? `Ph: ${branch.phone}` : ''].filter(Boolean).join(' · ');
 
   const items = invoice.items || [];
   const grandTotal = Number(invoice.grand_total || 0).toFixed(2);
@@ -29,7 +49,15 @@ export function ThermalReceiptModal({ visible, invoice, onClose }) {
       const lineItemsStr = items
         .map((l) => `${l.item_name_snapshot || l.item_name || 'Item'} x${l.qty} @ Rs.${l.rate} = Rs.${l.line_total}`)
         .join('\n');
-      const shareMsg = `AJ AGENCY\nDistributor Billing & Inventory\n--------------------------------\nInvoice #: ${invoiceNo}\nDate: ${dateStr}\nCustomer: ${customerName}\nStatus: ${paymentStatus}\n--------------------------------\n${lineItemsStr}\n--------------------------------\nGrand Total: Rs. ${grandTotal}\n--------------------------------\nThank you for shopping with us!`;
+      const footerMsg = printSettings.invoice_footer_note || 'Thank you for shopping with us!';
+      const termsMsg = printSettings.terms_and_conditions ? `Terms: ${printSettings.terms_and_conditions}\n` : '';
+      const bankMsg = [
+        printSettings.bank_name ? `Bank: ${printSettings.bank_name}` : '',
+        printSettings.bank_account_no ? `A/C: ${printSettings.bank_account_no}` : '',
+        printSettings.upi_id ? `UPI: ${printSettings.upi_id}` : '',
+      ].filter(Boolean).join(' | ');
+
+      const shareMsg = `${shopTitle}\nDistributor Billing & Inventory\n${shopAddress ? shopAddress + '\n' : ''}${shopContact ? shopContact + '\n' : ''}--------------------------------\nInvoice #: ${invoiceNo}\nDate: ${dateStr}\nCustomer: ${customerName}\nStatus: ${paymentStatus}\n--------------------------------\n${lineItemsStr}\n--------------------------------\nGrand Total: Rs. ${grandTotal}\n--------------------------------\n${bankMsg ? bankMsg + '\n--------------------------------\n' : ''}${termsMsg}${footerMsg}`;
       await Share.share({ message: shareMsg });
     } catch (err) {
       Alert.alert('Share Error', err.message);
@@ -47,7 +75,7 @@ export function ThermalReceiptModal({ visible, invoice, onClose }) {
         Alert.alert('No printer configured', 'Go to Settings > Thermal Printer to pair a printer first.');
         return;
       }
-      await printInvoiceReceipt(invoice);
+      await printInvoiceReceipt(invoice, branch, printSettings);
       Alert.alert('Printed', `Invoice ${invoiceNo} sent to ${configured.name || configured.address}.`);
     } catch (err) {
       Alert.alert('Print failed', err?.message || 'Could not print to the configured printer.');
@@ -87,11 +115,11 @@ export function ThermalReceiptModal({ visible, invoice, onClose }) {
             items: formattedItems,
           },
           branch: {
-            print_name: 'AJ AGENCY',
-            address_line1: 'Main Road',
-            city: 'Commercial Hub',
-            phone: '+91 9876543210',
-            gstin: '33AAAAA0000A1Z5',
+            print_name: shopTitle,
+            address_line1: branch.address_line1 || 'Main Road',
+            city: branch.city || 'Commercial Hub',
+            phone: branch.phone || '',
+            gstin: branch.gstin || '',
           },
           tax_slabs: [],
           amount_in_words: `Rupees ${Number(invoice.grand_total || 0).toFixed(2)} Only`,
@@ -126,10 +154,10 @@ export function ThermalReceiptModal({ visible, invoice, onClose }) {
             <View style={styles.paper}>
               {/* Paper Top Jagged Edge / Header */}
               <View style={styles.shopHeader}>
-                <Text style={styles.shopTitle}>AJ AGENCY</Text>
+                <Text style={styles.shopTitle}>{shopTitle}</Text>
                 <Text style={styles.shopSubtitle}>DISTRIBUTOR BILLING & INVENTORY</Text>
-                <Text style={styles.shopInfo}>Main Road, Commercial Hub</Text>
-                <Text style={styles.shopInfo}>GSTIN: 33AAAAA0000A1Z5 · Ph: +91 9876543210</Text>
+                {shopAddress ? <Text style={styles.shopInfo}>{shopAddress}</Text> : null}
+                {shopContact ? <Text style={styles.shopInfo}>{shopContact}</Text> : null}
               </View>
 
               <View style={styles.dividerDashed} />
@@ -191,10 +219,52 @@ export function ThermalReceiptModal({ visible, invoice, onClose }) {
                     <Text style={styles.totalVal}>Rs. {Number(invoice.subtotal).toFixed(2)}</Text>
                   </View>
                 )}
-                {invoice.tax_amount && Number(invoice.tax_amount) > 0 && (
+                {Number(invoice.discount_amount || 0) > 0 && (
+                  <View style={styles.totalRow}>
+                    <Text style={styles.totalLabel}>Discount</Text>
+                    <Text style={[styles.totalVal, { color: colors.danger }]}>- Rs. {Number(invoice.discount_amount).toFixed(2)}</Text>
+                  </View>
+                )}
+                {invoice.taxable_value && (
+                  <View style={styles.totalRow}>
+                    <Text style={styles.totalLabel}>Taxable Value</Text>
+                    <Text style={styles.totalVal}>Rs. {Number(invoice.taxable_value).toFixed(2)}</Text>
+                  </View>
+                )}
+                {Number(invoice.cgst_amount || 0) > 0 && (
+                  <View style={styles.totalRow}>
+                    <Text style={styles.totalLabel}>CGST</Text>
+                    <Text style={styles.totalVal}>Rs. {Number(invoice.cgst_amount).toFixed(2)}</Text>
+                  </View>
+                )}
+                {Number(invoice.sgst_amount || 0) > 0 && (
+                  <View style={styles.totalRow}>
+                    <Text style={styles.totalLabel}>SGST</Text>
+                    <Text style={styles.totalVal}>Rs. {Number(invoice.sgst_amount).toFixed(2)}</Text>
+                  </View>
+                )}
+                {Number(invoice.igst_amount || 0) > 0 && (
+                  <View style={styles.totalRow}>
+                    <Text style={styles.totalLabel}>IGST</Text>
+                    <Text style={styles.totalVal}>Rs. {Number(invoice.igst_amount).toFixed(2)}</Text>
+                  </View>
+                )}
+                {!invoice.cgst_amount && !invoice.sgst_amount && !invoice.igst_amount && invoice.tax_amount && Number(invoice.tax_amount) > 0 && (
                   <View style={styles.totalRow}>
                     <Text style={styles.totalLabel}>GST Tax</Text>
                     <Text style={styles.totalVal}>Rs. {Number(invoice.tax_amount).toFixed(2)}</Text>
+                  </View>
+                )}
+                {Number(invoice.cess_amount || 0) > 0 && (
+                  <View style={styles.totalRow}>
+                    <Text style={styles.totalLabel}>Cess</Text>
+                    <Text style={styles.totalVal}>Rs. {Number(invoice.cess_amount).toFixed(2)}</Text>
+                  </View>
+                )}
+                {invoice.round_off != null && Number(invoice.round_off) !== 0 && (
+                  <View style={styles.totalRow}>
+                    <Text style={styles.totalLabel}>Round Off</Text>
+                    <Text style={styles.totalVal}>Rs. {Number(invoice.round_off).toFixed(2)}</Text>
                   </View>
                 )}
                 <View style={[styles.totalRow, styles.grandTotalRow]}>
@@ -242,9 +312,22 @@ export function ThermalReceiptModal({ visible, invoice, onClose }) {
                 <Text style={styles.barcodeText}>*{invoiceNo}*</Text>
               </View>
 
+              {/* Bank & UPI Info if configured */}
+              {(printSettings.bank_account_no || printSettings.bank_name || printSettings.upi_id) ? (
+                <View style={{ marginVertical: 6, alignItems: 'center' }}>
+                  {printSettings.bank_name ? <Text style={styles.receiptSubFooter}>Bank: {printSettings.bank_name}</Text> : null}
+                  {printSettings.bank_account_no ? <Text style={styles.receiptSubFooter}>A/C No: {printSettings.bank_account_no}</Text> : null}
+                  {printSettings.upi_id ? <Text style={styles.receiptSubFooter}>UPI ID: {printSettings.upi_id}</Text> : null}
+                </View>
+              ) : null}
+
               {/* Paper Footer */}
-              <Text style={styles.receiptFooter}>*** THANK YOU FOR YOUR BUSINESS ***</Text>
-              <Text style={styles.receiptSubFooter}>Goods once sold cannot be returned.</Text>
+              <Text style={styles.receiptFooter}>
+                {printSettings.invoice_footer_note || '*** THANK YOU FOR YOUR BUSINESS ***'}
+              </Text>
+              <Text style={styles.receiptSubFooter}>
+                {printSettings.terms_and_conditions || 'Goods once sold cannot be returned.'}
+              </Text>
             </View>
           </ScrollView>
 
@@ -253,8 +336,8 @@ export function ThermalReceiptModal({ visible, invoice, onClose }) {
             <TouchableOpacity style={styles.printBtn} onPress={handlePrint} disabled={printing}>
               {printing ? <ActivityIndicator size="small" color="#fff" /> : (
                 <>
-                  <Icon name="print" size={18} color="#fff" style={{ marginRight: 6 }} />
-                  <Text style={styles.printBtnText}>Print</Text>
+                  <Icon name="print" size={16} color="#fff" style={{ marginRight: 4 }} />
+                  <Text style={styles.printBtnText}>Thermal Print</Text>
                 </>
               )}
             </TouchableOpacity>
@@ -262,19 +345,19 @@ export function ThermalReceiptModal({ visible, invoice, onClose }) {
             <TouchableOpacity style={styles.shareBtn} onPress={handleDownloadPdf} disabled={downloading}>
               {downloading ? <ActivityIndicator size="small" color={colors.ink} /> : (
                 <>
-                  <Icon name="Invoices" size={18} color={colors.ink} style={{ marginRight: 6 }} />
-                  <Text style={styles.shareBtnText}>PDF</Text>
+                  <Icon name="Invoices" size={16} color={colors.ink} style={{ marginRight: 4 }} />
+                  <Text style={styles.shareBtnText}>A4 Print / PDF</Text>
                 </>
               )}
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.shareBtn} onPress={handleShare}>
-              <Icon name="share" size={18} color={colors.ink} style={{ marginRight: 6 }} />
+              <Icon name="share" size={16} color={colors.ink} style={{ marginRight: 4 }} />
               <Text style={styles.shareBtnText}>Share</Text>
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
-              <Icon name="close" size={18} color={colors.inkMuted} style={{ marginRight: 6 }} />
+              <Icon name="close" size={16} color={colors.inkMuted} style={{ marginRight: 4 }} />
               <Text style={styles.closeBtnText}>Close</Text>
             </TouchableOpacity>
           </View>

@@ -499,11 +499,19 @@ function GrnTab({ modalVisible, setModalVisible }) {
     onError: (e) => setEditError(friendlyErrorMessage(e)),
   });
 
-  const openEdit = (grn) => {
-    setEditingGrn(grn);
-    setEditPaid(String(grn.paid_amount ?? '0'));
-    setEditNotes(grn.notes || '');
-    setEditError('');
+  const openEdit = async (grn) => {
+    try {
+      const full = await purchasesApi.get(grn.id);
+      setEditingGrn(full);
+      setEditPaid(String(full.paid_amount ?? '0'));
+      setEditNotes(full.notes || full.supplier_invoice_no || '');
+      setEditError('');
+    } catch (e) {
+      setEditingGrn(grn);
+      setEditPaid(String(grn.paid_amount ?? '0'));
+      setEditNotes(grn.notes || grn.supplier_invoice_no || '');
+      setEditError('');
+    }
   };
 
   const saveEdit = () => {
@@ -514,11 +522,27 @@ function GrnTab({ modalVisible, setModalVisible }) {
       setEditError(`Paid amount cannot exceed grand total (Rs. ${grand.toFixed(2)})`);
       return;
     }
+
+    const items = (editingGrn.items || []).map((it) => ({
+      item_id: it.item_id,
+      unit_id: it.unit_id ? Number(it.unit_id) : undefined,
+      qty: Number(it.qty),
+      free_qty: Number(it.free_qty || 0),
+      mrp: it.mrp !== null && it.mrp !== undefined && it.mrp !== '' ? Number(it.mrp) : undefined,
+      rate: Number(it.rate),
+      discount_percent: Number(it.discount_percent || 0),
+      discount_amount: Number(it.discount_amount || 0),
+      tax_percent: Number(it.tax_percent || 0),
+    }));
+
     updateMutation.mutate({
       id: editingGrn.id,
       data: {
+        supplier_id: editingGrn.supplier_id,
+        supplier_invoice_no: editNotes.trim() || editingGrn.supplier_invoice_no || null,
+        payment_mode: editingGrn.payment_mode || 'credit',
         paid_amount: paid,
-        notes: editNotes.trim() || null,
+        ...(items.length > 0 ? { items } : {}),
       },
     });
   };
@@ -1259,14 +1283,26 @@ function SettlePaymentModal({ visible, onClose }) {
     enabled: visible && !!supplierId,
   });
 
-  const unpaidList = unpaidQuery.data?.unpaid_grns || [];
-  const totalDue = unpaidQuery.data?.total_pending || 0;
+  const balancesQuery = useQuery({
+    queryKey: ['supplier-balances'],
+    queryFn: suppliersApi.balances,
+    enabled: visible && !!supplierId,
+  });
+
+  const rawUnpaid = unpaidQuery.data;
+  const unpaidList = Array.isArray(rawUnpaid) ? rawUnpaid : (rawUnpaid?.unpaid_grns || []);
+  
+  // Total pending: prioritize unpaid GRNs sum; if 0 check current_outstanding from supplier ledger
+  const supplierBalance = (balancesQuery.data || []).find((b) => Number(b.id) === Number(supplierId));
+  const unpaidGrnTotal = unpaidList.reduce((s, g) => s + Number(g.pending_balance || 0), 0);
+  const totalDue = unpaidGrnTotal > 0 ? unpaidGrnTotal : Number(supplierBalance?.current_outstanding || 0);
 
   const createMutation = useMutation({
     mutationFn: supplierPaymentsApi.create,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['supplier-payments'] });
       queryClient.invalidateQueries({ queryKey: ['purchases'] });
+      queryClient.invalidateQueries({ queryKey: ['supplier-balances'] });
       reset();
       onClose();
       Alert.alert('Payment Recorded', 'Supplier payment settled successfully.');
@@ -1288,6 +1324,12 @@ function SettlePaymentModal({ visible, onClose }) {
     if (!supplierId) return setError('Select a supplier.');
     const num = Number(amount || 0);
     if (num <= 0) return setError('Enter a valid payment amount.');
+    if (totalDue <= 0.009) {
+      return setError('This supplier has no outstanding balance to pay.');
+    }
+    if (num > totalDue + 0.009) {
+      return setError(`Payment amount (${num.toFixed(2)}) exceeds this supplier's total pending balance of Rs. ${totalDue.toFixed(2)}.`);
+    }
     createMutation.mutate({
       supplier_id: supplierId,
       amount: num,
@@ -1391,24 +1433,25 @@ export function PurchasingScreen() {
   return (
     <View style={styles.screen}>
       <View style={styles.topHeader}>
-        <View style={{ flex: 1 }}>
-          <SegmentedTabs
-            tabs={[
-              { key: 'orders', label: 'Purchase Orders' },
-              { key: 'grn', label: 'Goods Receipt (GRN)' },
-              { key: 'payments', label: 'Supplier Payments' },
-            ]}
-            active={tab}
-            onChange={(t) => { setTab(t); setModalVisible(false); }}
-          />
-        </View>
+        <SegmentedTabs
+          tabs={[
+            { key: 'orders', label: 'Purchase Orders' },
+            { key: 'grn', label: 'Goods Receipt (GRN)' },
+            { key: 'payments', label: 'Supplier Payments' },
+          ]}
+          active={tab}
+          onChange={(t) => { setTab(t); setModalVisible(false); }}
+          style={{ marginHorizontal: 12, marginTop: 8, marginBottom: 8 }}
+        />
         {canCreate && (
-          <TouchableOpacity style={styles.topRightBtn} onPress={() => setModalVisible(true)}>
-            <Icon name="plus" size={14} color={colors.gold} style={{ marginRight: 4 }} />
-            <Text style={styles.topRightBtnText}>
-              {tab === 'orders' ? '+ New Order' : tab === 'grn' ? '+ New GRN' : '+ Settle'}
-            </Text>
-          </TouchableOpacity>
+          <View style={styles.topActionRow}>
+            <TouchableOpacity style={styles.topRightBtn} onPress={() => setModalVisible(true)}>
+              <Icon name="plus" size={14} color={colors.gold} style={{ marginRight: 6 }} />
+              <Text style={styles.topRightBtnText}>
+                {tab === 'orders' ? '+ New Purchase Order' : tab === 'grn' ? '+ New GRN' : '+ Settle Payment'}
+              </Text>
+            </TouchableOpacity>
+          </View>
         )}
       </View>
 
@@ -1433,21 +1476,24 @@ function DetailRow({ label, value }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.page },
   topHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingRight: 10,
     backgroundColor: colors.card,
     borderBottomWidth: 1,
     borderBottomColor: colors.borderSoft,
+    paddingBottom: 6,
+  },
+  topActionRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    paddingHorizontal: 12,
+    marginBottom: 6,
   },
   topRightBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.navbar,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 8,
-    marginLeft: 8,
   },
   topRightBtnText: { color: colors.gold, fontWeight: '700', fontSize: 12 },
   empty: { textAlign: 'center', color: colors.inkMuted, marginTop: 40 },

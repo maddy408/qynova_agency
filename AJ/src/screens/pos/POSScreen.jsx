@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, Alert, Platform } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
 import { itemsApi, categoriesApi, stockUnitsApi } from '../../api/catalog';
 import { customersApi } from '../../api/parties';
 import { invoicesApi } from '../../api/invoices';
@@ -49,7 +48,6 @@ export function POSScreen() {
   const [completing, setCompleting] = useState(false);
   const [holding, setHolding] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const [scanMatches, setScanMatches] = useState(null);
   const [barcodeVisible, setBarcodeVisible] = useState(false);
   const [completedInvoice, setCompletedInvoice] = useState(null);
 
@@ -182,26 +180,6 @@ export function POSScreen() {
     }
   };
 
-  const handleScan = async (fromCamera) => {
-    const result = await (fromCamera ? launchCamera({ mediaType: 'photo', quality: 0.7 }) : launchImageLibrary({ mediaType: 'photo', quality: 0.7 }));
-    const asset = result.assets?.[0];
-    if (!asset) return;
-    try {
-      const res = await itemsApi.imageSearch({ uri: asset.uri, type: asset.type || 'image/jpeg', name: asset.fileName || 'photo.jpg' });
-      if (!res.engine_available) {
-        Alert.alert('Photo search unavailable', res.message);
-        return;
-      }
-      if (res.matches.length === 0) {
-        Alert.alert('No match found', 'No catalog items matched this photo. Try a clearer shot, or search manually.');
-        return;
-      }
-      setScanMatches(res.matches);
-    } catch (err) {
-      Alert.alert('Error', friendlyErrorMessage(err));
-    }
-  };
-
   /**
    * The overall bill discount (from the Payment screen) is distributed
    * proportionally across each line's own discount_amount before the
@@ -262,6 +240,8 @@ export function POSScreen() {
     setHeldId(null);
     setCustomerSearch('');
     setCustomerDropdownOpen(false);
+    setCartVisible(false);
+    setErrorMessage('');
   };
 
   const holdBill = async () => {
@@ -285,29 +265,41 @@ export function POSScreen() {
   };
 
   const resumeHeld = async (invoice) => {
-    const full = await invoicesApi.get(invoice.id);
-    setHeldId(full.id);
-    setBillType(full.bill_type);
-    setPriceType(full.price_type || 'normal');
-    setCustomerId(full.customer_id || null);
-    setCart(
-      full.items.map((it) => ({
-        key: `${it.item_id}-${it.id}`,
-        item: {
-          id: it.item_id, item_name: it.item_name_snapshot, retail_price: it.rate,
-          gst_percent: it.tax_percent, cess_percent: 0, base_unit_id: it.unit_id,
-        },
-        qty: Number(it.qty),
-        free_qty: Number(it.free_qty),
-        discount_mode: 'percent',
-        discount_percent: Number(it.discount_percent),
-        discount_amount: '',
-        unit_id: it.unit_id,
-        rate: Number(it.rate),
-      }))
-    );
-    setHeldVisible(false);
-    setCartVisible(true);
+    try {
+      const full = await invoicesApi.get(invoice.id);
+      setHeldId(full.id);
+      setBillType(full.bill_type || 'gst');
+      setPriceType(full.price_type || 'normal');
+      const cid = full.customer_id ? String(full.customer_id) : (invoice.customer_id ? String(invoice.customer_id) : null);
+      setCustomerId(cid);
+      const custName = full.customer_name || invoice.customer_name || '';
+      setCustomerSearch(custName);
+      setCart(
+        (full.items || []).map((it) => ({
+          key: `${it.item_id}-${it.id || Date.now()}`,
+          item: {
+            id: it.item_id,
+            item_name: it.item_name_snapshot,
+            retail_price: Number(it.rate),
+            gst_percent: Number(it.tax_percent || 0),
+            cess_percent: 0,
+            base_unit_id: it.unit_id,
+            secondary_unit_id: it.secondary_unit_id || null,
+          },
+          qty: Number(it.qty),
+          free_qty: Number(it.free_qty || 0),
+          discount_mode: 'percent',
+          discount_percent: Number(it.discount_percent || 0),
+          discount_amount: it.discount_amount ? Number(it.discount_amount) : '',
+          unit_id: it.unit_id,
+          rate: Number(it.rate),
+        }))
+      );
+      setHeldVisible(false);
+      setCartVisible(true);
+    } catch (err) {
+      Alert.alert('Error', friendlyErrorMessage(err));
+    }
   };
 
   const discardHeld = async (invoiceId) => {
@@ -342,16 +334,19 @@ export function POSScreen() {
       <View style={styles.searchRow}>
         <TextInput
           value={search}
-          onChangeText={setSearch}
+          onChangeText={(v) => {
+            setSearch(v);
+            if (customerDropdownOpen) setCustomerDropdownOpen(false);
+          }}
+          onFocus={() => {
+            if (customerDropdownOpen) setCustomerDropdownOpen(false);
+          }}
           placeholder="Search product by name, code or barcode…"
           placeholderTextColor={colors.inkMuted}
           style={styles.searchInput}
         />
         <TouchableOpacity style={styles.cameraBtn} onPress={() => setBarcodeVisible(true)}>
           <Icon name="barcode" size={20} color={colors.ink} />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.cameraBtn} onPress={() => handleScan(true)}>
-          <Icon name="camera" size={20} color={colors.ink} />
         </TouchableOpacity>
         <TouchableOpacity style={styles.cameraBtn} onPress={() => setHeldVisible(true)}>
           <Icon name="clipboard" size={20} color={colors.ink} />
@@ -402,6 +397,7 @@ export function POSScreen() {
               setCustomerId(null);
               setCustomerSearch('');
               setCustomerDropdownOpen(false);
+              setCartVisible(false);
             }}
           >
             <Text style={!customerId ? styles.customerChipTextActive : styles.customerChipText}>Walk-in</Text>
@@ -428,6 +424,7 @@ export function POSScreen() {
                     setCustomerId(null);
                     setCustomerSearch('');
                     setCustomerDropdownOpen(false);
+                    setCartVisible(false);
                   }}
                   hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                   style={styles.customerClearBtn}
@@ -442,35 +439,16 @@ export function POSScreen() {
         {customerDropdownOpen && (
           <View style={styles.customerDropdownList}>
             <FlatList
-              data={pagedCustomers}
+              data={filteredCustomers}
               keyExtractor={(c) => String(c.id)}
               keyboardShouldPersistTaps="handled"
               nestedScrollEnabled={true}
+              scrollEnabled={true}
               style={styles.customerListMaxHeight}
+              contentContainerStyle={{ flexGrow: 1 }}
               ListEmptyComponent={
                 <Text style={styles.noCustomerText}>No customer found</Text>
               }
-              ListFooterComponent={filteredCustomers.length > CUSTOMER_PAGE_SIZE ? (
-                <View style={styles.customerPagerRow}>
-                  <TouchableOpacity
-                    style={[styles.customerPagerBtn, customerCurrentPage === 1 && styles.customerPagerBtnDisabled]}
-                    onPress={() => setCustomerPage((p) => Math.max(1, p - 1))}
-                    disabled={customerCurrentPage === 1}
-                  >
-                    <Text style={styles.customerPagerBtnText}>Prev</Text>
-                  </TouchableOpacity>
-                  <Text style={styles.customerPagerLabel}>
-                    Page {customerCurrentPage} of {customerTotalPages} · {filteredCustomers.length}
-                  </Text>
-                  <TouchableOpacity
-                    style={[styles.customerPagerBtn, customerCurrentPage === customerTotalPages && styles.customerPagerBtnDisabled]}
-                    onPress={() => setCustomerPage((p) => Math.min(customerTotalPages, p + 1))}
-                    disabled={customerCurrentPage === customerTotalPages}
-                  >
-                    <Text style={styles.customerPagerBtnText}>Next</Text>
-                  </TouchableOpacity>
-                </View>
-              ) : null}
               renderItem={({ item: c }) => (
                 <TouchableOpacity
                   style={[styles.customerOption, customerId === c.id && styles.customerOptionActive]}
@@ -478,6 +456,7 @@ export function POSScreen() {
                     setCustomerId(c.id);
                     setCustomerSearch('');
                     setCustomerDropdownOpen(false);
+                    setCartVisible(false);
                   }}
                 >
                   <View style={{ flex: 1 }}>
@@ -549,7 +528,7 @@ export function POSScreen() {
       <BarcodeScannerModal visible={barcodeVisible} onScan={handleBarcodeRead} onClose={() => setBarcodeVisible(false)} />
 
       <CartSheet
-        visible={cartVisible}
+        visible={cartVisible && cart.length > 0}
         cart={cart}
         setCart={setCart}
         billType={billType}
@@ -582,28 +561,6 @@ export function POSScreen() {
         invoice={completedInvoice}
         onClose={() => setCompletedInvoice(null)}
       />
-
-      {scanMatches && (
-        <View style={styles.scanOverlay}>
-          <View style={styles.scanCard}>
-            <Text style={styles.scanTitle}>Matching products</Text>
-            <FlatList
-              data={scanMatches}
-              keyExtractor={(i) => String(i.id)}
-              renderItem={({ item }) => (
-                <TouchableOpacity style={styles.scanRow} onPress={() => { addToCart(item); setScanMatches(null); }}>
-                  <ProductImage path={item.image} size={40} />
-                  <Text style={{ marginLeft: 10, flex: 1 }}>{item.item_name}</Text>
-                  <Text style={{ color: colors.gold, fontWeight: '700' }}>Add</Text>
-                </TouchableOpacity>
-              )}
-            />
-            <TouchableOpacity style={styles.scanClose} onPress={() => setScanMatches(null)}>
-              <Text>Close</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
     </View>
   );
 }
@@ -647,13 +604,17 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#334155',
-    elevation: 12,
+    elevation: 25,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 6,
-    zIndex: 999,
+    zIndex: 99999,
+    maxHeight: 280,
     overflow: 'hidden',
+  },
+  customerListMaxHeight: {
+    maxHeight: 230,
   },
   customerOption: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#1e293b' },
   customerOptionActive: { backgroundColor: '#1e293b' },

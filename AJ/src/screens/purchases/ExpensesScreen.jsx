@@ -9,7 +9,7 @@ import { FormModal, formStyles } from '../../components/FormModal';
 import { SegmentedTabs } from '../../components/SegmentedTabs';
 import { Icon } from '../../components/Icon';
 import { usePermission } from '../../hooks/useAuth';
-import { downloadReportPdf } from '../../utils/pdfExport';
+import { downloadReportPdf } from '../../utils/pdfService';
 import { colors } from '../../theme/colors';
 
 export function ExpensesScreen() {
@@ -19,17 +19,16 @@ export function ExpensesScreen() {
   return (
     <View style={styles.screen}>
       <View style={styles.topHeader}>
-        <View style={{ flex: 1 }}>
-          <SegmentedTabs
-            tabs={[
-              { key: 'expenses', label: 'Operating Expenses' },
-              { key: 'income', label: 'Extra Income' },
-              { key: 'receipts', label: 'Receipts' },
-            ]}
-            active={tab}
-            onChange={setTab}
-          />
-        </View>
+        <SegmentedTabs
+          tabs={[
+            { key: 'expenses', label: 'Operating Expenses' },
+            { key: 'income', label: 'Extra Income' },
+            { key: 'receipts', label: 'Receipts' },
+          ]}
+          active={tab}
+          onChange={setTab}
+          style={{ marginHorizontal: 12, marginTop: 8, marginBottom: 8 }}
+        />
       </View>
 
       <View style={{ flex: 1, marginTop: 4 }}>
@@ -184,7 +183,7 @@ function OperatingExpensesPanel({ canManage }) {
           <TextInput
             value={search}
             onChangeText={setSearch}
-            placeholder="Search expenses by category, note, amount..."
+            placeholder="Search category, note, amount..."
             placeholderTextColor={colors.inkMuted}
             style={styles.searchInput}
             autoCapitalize="none"
@@ -198,7 +197,7 @@ function OperatingExpensesPanel({ canManage }) {
         {canManage && (
           <TouchableOpacity style={styles.topRightBtn} onPress={openAdd}>
             <Icon name="plus" size={14} color={colors.gold} style={{ marginRight: 4 }} />
-            <Text style={styles.topRightBtnText}>+ Add</Text>
+            <Text style={styles.topRightBtnText}>Add</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -504,7 +503,7 @@ function OtherIncomePanel({ canManage }) {
         {canManage && (
           <TouchableOpacity style={styles.topRightBtn} onPress={openAdd}>
             <Icon name="plus" size={14} color={colors.gold} style={{ marginRight: 4 }} />
-            <Text style={styles.topRightBtnText}>+ Add Income</Text>
+            <Text style={styles.topRightBtnText}>Add Income</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -975,18 +974,19 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
     borderBottomWidth: 1,
     borderBottomColor: colors.borderSoft,
-    paddingHorizontal: 8,
+    paddingVertical: 2,
   },
   topActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 12,
     marginTop: 10,
-    marginBottom: 4,
+    marginBottom: 6,
     gap: 8,
   },
   searchBar: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.card,
@@ -994,7 +994,7 @@ const styles = StyleSheet.create({
     borderColor: colors.borderSoft,
     borderRadius: 10,
     paddingHorizontal: 12,
-    height: 40,
+    height: 42,
   },
   searchInput: {
     flex: 1,
@@ -1008,9 +1008,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.navbar,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     borderRadius: 8,
+    height: 42,
   },
   topRightBtnText: { color: colors.gold, fontWeight: '700', fontSize: 12 },
   empty: { textAlign: 'center', color: colors.inkMuted, marginTop: 40, fontSize: 13 },

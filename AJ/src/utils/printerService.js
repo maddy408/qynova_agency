@@ -95,10 +95,19 @@ async function ensureConnected() {
 }
 
 /** ESC/POS plain-text receipt — mirrors ThermalTemplate.jsx's field set. */
-function buildReceiptText(invoice) {
+function buildReceiptText(invoice, branch = {}, printSettings = {}) {
   const items = invoice.items || [];
   const line = (l, r) => `[L]${l}[R]${r}\n`;
-  let body = '[C]<b>AJ AGENCY</b>\n[C]DISTRIBUTOR BILLING & INVENTORY\n[C]--------------------------------\n';
+  const shopName = branch.print_name || branch.branch_name || 'AJ AGENCY';
+  let body = `[C]<b>${shopName}</b>\n[C]DISTRIBUTOR BILLING & INVENTORY\n`;
+  if (branch.address_line1) {
+    body += `[C]${branch.address_line1}${branch.city ? `, ${branch.city}` : ''}\n`;
+  }
+  const metaParts = [branch.gstin ? `GSTIN: ${branch.gstin}` : '', branch.phone ? `Ph: ${branch.phone}` : ''].filter(Boolean);
+  if (metaParts.length > 0) {
+    body += `[C]${metaParts.join(' | ')}\n`;
+  }
+  body += '[C]--------------------------------\n';
   body += line('Bill No:', invoice.invoice_no || 'HELD');
   body += line('Date:', invoice.invoice_date || '');
   body += `[L]Customer: ${invoice.customer_name || 'Walk-in'}\n[C]--------------------------------\n`;
@@ -107,9 +116,23 @@ function buildReceiptText(invoice) {
     body += line(`  ${it.qty} ${it.unit_code || ''} x ${it.rate}`, Number(it.line_total).toFixed(2));
   }
   body += '[C]--------------------------------\n';
+  if (invoice.subtotal) {
+    body += line('Subtotal:', Number(invoice.subtotal).toFixed(2));
+  }
+  if (Number(invoice.discount_amount || 0) > 0) {
+    body += line('Discount:', `-${Number(invoice.discount_amount).toFixed(2)}`);
+  }
+  if (invoice.taxable_value) {
+    body += line('Taxable:', Number(invoice.taxable_value).toFixed(2));
+  }
   if (invoice.bill_type !== 'non_gst') {
-    body += line('CGST:', Number(invoice.cgst_amount || 0).toFixed(2));
-    body += line('SGST:', Number(invoice.sgst_amount || 0).toFixed(2));
+    if (Number(invoice.cgst_amount || 0) > 0) body += line('CGST:', Number(invoice.cgst_amount).toFixed(2));
+    if (Number(invoice.sgst_amount || 0) > 0) body += line('SGST:', Number(invoice.sgst_amount).toFixed(2));
+    if (Number(invoice.igst_amount || 0) > 0) body += line('IGST:', Number(invoice.igst_amount).toFixed(2));
+    if (!invoice.cgst_amount && !invoice.sgst_amount && !invoice.igst_amount && invoice.tax_amount && Number(invoice.tax_amount) > 0) {
+      body += line('GST Tax:', Number(invoice.tax_amount).toFixed(2));
+    }
+    if (Number(invoice.cess_amount || 0) > 0) body += line('Cess:', Number(invoice.cess_amount).toFixed(2));
   }
   body += line('Round off:', Number(invoice.round_off || 0).toFixed(2));
   body += `[C]================================\n`;
@@ -124,7 +147,16 @@ function buildReceiptText(invoice) {
     body += line('E-Way Bill No:', invoice.eway_bill_no);
     body += line('Valid Until:', invoice.eway_bill_valid_until || '-');
   }
-  body += '[C]Thank you, visit again!\n\n\n';
+  if (printSettings.bank_name || printSettings.bank_account_no) {
+    body += `[C]Bank: ${printSettings.bank_name || ''} A/C: ${printSettings.bank_account_no || ''}\n`;
+  }
+  if (printSettings.upi_id) {
+    body += `[C]UPI ID: ${printSettings.upi_id}\n`;
+  }
+  if (printSettings.terms_and_conditions) {
+    body += `[C]${printSettings.terms_and_conditions}\n`;
+  }
+  body += `[C]${printSettings.invoice_footer_note || 'Thank you, visit again!'}\n\n\n`;
   return body;
 }
 
@@ -135,10 +167,10 @@ function buildReceiptText(invoice) {
  * QR firmware command (BluetoothEscposPrinter.printQRCode) — never a fake
  * placeholder, and never attempted when no e-invoice has been generated.
  */
-export async function printInvoiceReceipt(invoice) {
+export async function printInvoiceReceipt(invoice, branch = {}, printSettings = {}) {
   await ensureConnected();
   await BluetoothEscposPrinter.printerAlign(1); // 0=left, 1=center, 2=right
-  await BluetoothEscposPrinter.printText(buildReceiptText(invoice), {});
+  await BluetoothEscposPrinter.printText(buildReceiptText(invoice, branch, printSettings), {});
   if (invoice.einvoice_status === 'generated' && invoice.einvoice_qr_code) {
     await BluetoothEscposPrinter.printQRCode(invoice.einvoice_qr_code, 200, BluetoothEscposPrinter.EEC.LEVEL_L);
     await BluetoothEscposPrinter.printText('\n', {});
