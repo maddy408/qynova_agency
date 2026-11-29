@@ -73,9 +73,10 @@ class ItemModel
     public static function resolveSellingPrice(array $item, ?int $unitId, string $priceType = 'normal'): array
     {
         $unitPricing = self::resolveUnitPricing($item, $unitId);
+        $normalized = strtolower(trim($priceType)) ?: 'normal';
 
-        if ($priceType === 'wholesale' || $priceType === 'retail') {
-            $column = $priceType === 'wholesale' ? 'wholesale_selling_price' : 'retail_selling_price';
+        if ($normalized === 'wholesale' || $normalized === 'retail') {
+            $column = $normalized === 'wholesale' ? 'wholesale_selling_price' : 'retail_selling_price';
             $configured = isset($item[$column]) && $item[$column] !== null && $item[$column] !== '';
             return [
                 'rate' => $configured ? (float) $item[$column] : $unitPricing['net_srate'],
@@ -84,7 +85,51 @@ class ItemModel
             ];
         }
 
+        if ($normalized !== 'normal') {
+            $customPrice = $item['pricing_prices'][$normalized] ?? null;
+            $configured = $customPrice !== null && $customPrice !== '';
+            return [
+                'rate' => $configured ? (float) $customPrice : $unitPricing['net_srate'],
+                'mrp' => $unitPricing['mrp'],
+                'configured' => $configured,
+            ];
+        }
+
         return ['rate' => $unitPricing['net_srate'], 'mrp' => $unitPricing['mrp'], 'configured' => true];
+    }
+
+    /**
+     * Attaches custom per-pricing-type prices (`pricing_prices` map) to item rows.
+     */
+    public static function attachPricingPrices(PDO $pdo, array $items): array
+    {
+        if (empty($items)) {
+            return $items;
+        }
+        $ids = array_values(array_unique(array_filter(array_map(fn ($r) => (int) ($r['id'] ?? 0), $items))));
+        if (empty($ids)) {
+            return $items;
+        }
+        $map = [];
+        try {
+            $placeholders = implode(',', array_fill(0, count($ids), '?'));
+            $stmt = $pdo->prepare(
+                "SELECT item_id, pricing_type_code, price
+                 FROM item_pricing_type_prices
+                 WHERE item_id IN ({$placeholders})"
+            );
+            $stmt->execute($ids);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $map[(int) $row['item_id']][strtolower((string) $row['pricing_type_code'])] = (float) $row['price'];
+            }
+        } catch (\Throwable) {
+            // Gracefully handle unmigrated DBs
+        }
+        foreach ($items as &$item) {
+            $item['pricing_prices'] = $map[(int) ($item['id'] ?? 0)] ?? [];
+        }
+        unset($item);
+        return $items;
     }
 
     public function __construct(private PDO $pdo)
@@ -159,7 +204,7 @@ class ItemModel
 
         $stmt = $this->pdo->prepare($sql);
         $stmt->execute($params);
-        return $stmt->fetchAll();
+        return self::attachPricingPrices($this->pdo, $stmt->fetchAll());
     }
 
     public function paginate(?string $search = null, ?int $branchId = null, string $status = 'active', int $page = 1, int $limit = 10): array
@@ -206,7 +251,7 @@ class ItemModel
         $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
         $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
         $stmt->execute();
-        $rows = $stmt->fetchAll();
+        $rows = self::attachPricingPrices($this->pdo, $stmt->fetchAll());
 
         return [
             'data' => $rows,
@@ -238,8 +283,9 @@ class ItemModel
         $item['unit_conversions'] = $stmt->fetchAll();
 
         $item['branch_ids'] = $this->branchIdsFor($id);
+        $enriched = self::attachPricingPrices($this->pdo, [$item]);
 
-        return $item;
+        return $enriched[0];
     }
 
     public function branchIdsFor(int $itemId): array

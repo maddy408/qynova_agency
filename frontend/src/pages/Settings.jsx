@@ -613,7 +613,7 @@ export function Settings() {
       key: 'price-adjustment',
       label: 'Price Adjustment',
       icon: Tag,
-      content: <PriceAdjustment hideHeader lockTab defaultTab="wholesale" />,
+      content: <PriceAdjustment hideHeader defaultTab="wholesale" />,
     },
     {
       key: 'staff-price-adjustment',

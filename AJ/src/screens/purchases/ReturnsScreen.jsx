@@ -473,20 +473,8 @@ function PurchaseReturnsTab({ modalVisible, setModalVisible }) {
     </>
   );
 }
-        >
-          <View style={styles.detailBox}>
-            <DetailRow label="Return No" value={viewReturn.return_no} />
-            <DetailRow label="Supplier" value={viewReturn.supplier_name} />
-            <DetailRow label="Reason" value={viewReturn.reason || '-'} />
-            <DetailRow label="Return Total" value={`Rs. ${Number(viewReturn.return_total ?? 0).toFixed(2)}`} />
-            <DetailRow label="Refunded" value={`Rs. ${getReturnTotal(viewReturn)}`} />
-            <DetailRow label="Balance" value={`Rs. ${Number(viewReturn.balance_amount ?? 0).toFixed(2)}`} />
-          </View>
-        </FormModal>
-      )}
-    </>
-  );
-}
+
+
 
 export function ReturnsScreen() {
   const canSalesReturn = usePermission('returns.sales_return');

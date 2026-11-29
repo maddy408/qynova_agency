@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, FlatList, Alert, ActivityIndicator, StyleSheet } from 'react-native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { customersApi, suppliersApi, routesApi, citiesApi } from '../../api/parties';
+import { customersApi, suppliersApi, routesApi, citiesApi, pricingTypesApi } from '../../api/parties';
 import { routeSuppliersApi } from '../../api/purchasing';
 import { SegmentedTabs } from '../../components/SegmentedTabs';
 import { EntityListScreen } from '../../components/EntityListScreen';
@@ -25,6 +25,19 @@ export function PartiesScreen() {
 
   const suppliersQuery = useQuery({ queryKey: ['suppliers'], queryFn: suppliersApi.list });
   const suppliers = useMemo(() => suppliersQuery.data || [], [suppliersQuery.data]);
+
+  const pricingTypesQuery = useQuery({ queryKey: ['pricing-types'], queryFn: pricingTypesApi.list });
+  const pricingTypeOptions = useMemo(() => {
+    const raw = Array.isArray(pricingTypesQuery.data) ? pricingTypesQuery.data : [];
+    if (raw.length === 0) {
+      return [
+        { value: 'normal', label: 'Normal' },
+        { value: 'retail', label: 'Retail' },
+        { value: 'wholesale', label: 'Wholesale' },
+      ];
+    }
+    return raw.map((pt) => ({ value: pt.code, label: pt.name }));
+  }, [pricingTypesQuery.data]);
 
   return (
     <View style={styles.screen}>
@@ -66,11 +79,7 @@ export function PartiesScreen() {
                 label: 'Pricing type',
                 type: 'select',
                 default: 'normal',
-                options: [
-                  { value: 'normal', label: 'Normal' },
-                  { value: 'retail', label: 'Retail' },
-                  { value: 'wholesale', label: 'Wholesale' },
-                ],
+                options: pricingTypeOptions,
               },
               { name: 'credit_limit', label: 'Credit limit', keyboardType: 'numeric' },
               { name: 'opening_balance', label: 'Opening balance', keyboardType: 'numeric' },

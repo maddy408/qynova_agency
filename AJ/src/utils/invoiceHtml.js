@@ -64,7 +64,7 @@ export async function buildInvoiceHtml(data) {
       </div>
       <div style="text-align:right;">
         <div style="font-weight:700;font-size:16px;">${isGst ? 'TAX INVOICE' : 'INVOICE (NON-GST)'}</div>
-        ${invoice.price_type && invoice.price_type !== 'normal' ? `<div style="font-weight:700;color:#b45309;font-size:11px;">${invoice.price_type === 'wholesale' ? 'WHOLESALE PRICING' : 'RETAIL PRICING'}</div>` : ''}
+        ${invoice.price_type && invoice.price_type !== 'normal' ? `<div style="font-weight:700;color:#b45309;font-size:11px;">${String(invoice.price_type).replace(/_/g, ' ').toUpperCase()} PRICING</div>` : ''}
         <div style="font-weight:700;color:#1d4ed8;">BILL NO: ${invoice.invoice_no || 'HELD'}</div>
         <div>DATE: ${invoice.invoice_date || ''} ${invoice.vehicle_no ? `| VEHICLE NO: ${invoice.vehicle_no}` : ''}</div>
         ${einvoiceGenerated ? `<div style="margin-top:4px;font-size:9px;word-break:break-all;max-width:260px;">IRN: ${invoice.irn}<br/>Ack No: ${invoice.ack_no || '-'} | Ack Date: ${invoice.ack_date || '-'}</div>` : ''}

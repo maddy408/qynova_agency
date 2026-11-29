@@ -1251,25 +1251,54 @@ class ItemController
     // create/edit: this is priced-list maintenance, not item-master editing.
     // -------------------------------------------------------------
 
-    /** GET /api/items/pricing?type=retail|wholesale&search= */
+    private function resolveValidPricingType(string $rawType): string
+    {
+        $type = strtolower(trim($rawType));
+        if ($type === '' || $type === 'normal') {
+            Response::error('pricing_type must be a valid tier (not normal)', 422);
+        }
+        if (in_array($type, ['retail', 'wholesale'], true)) {
+            return $type;
+        }
+        try {
+            $stmt = $this->pdo->prepare('SELECT code FROM pricing_types WHERE code = :code LIMIT 1');
+            $stmt->execute(['code' => $type]);
+            $found = $stmt->fetchColumn();
+            if ($found) {
+                return (string) $found;
+            }
+        } catch (\Throwable) {
+        }
+        Response::error("Unknown pricing type '{$rawType}'", 422);
+    }
+
+    /** GET /api/items/pricing?type=retail|wholesale|<custom_code>&search= */
     public function pricingList(): void
     {
         $claims = JwtAuthMiddleware::authenticate();
         PermissionMiddleware::require($claims, 'catalog.manage_items');
 
-        $type = $_GET['type'] ?? '';
-        if (!in_array($type, ['retail', 'wholesale'], true)) {
-            Response::error('type must be retail or wholesale', 422);
-        }
-        $priceColumn = $type === 'retail' ? 'retail_selling_price' : 'wholesale_selling_price';
+        $type = $this->resolveValidPricingType((string) ($_GET['type'] ?? ''));
         $search = trim((string) ($_GET['search'] ?? ''));
 
-        $sql = "SELECT i.id, i.item_code, i.item_name, i.barcode, i.mrp, i.net_srate, i.retail_price,
-                       i.{$priceColumn} AS price, bu.short_code AS unit_code
-                FROM items i
-                LEFT JOIN stock_units bu ON bu.id = i.base_unit_id
-                WHERE i.is_active = 1";
         $params = [];
+        if (in_array($type, ['retail', 'wholesale'], true)) {
+            $priceColumn = $type === 'retail' ? 'retail_selling_price' : 'wholesale_selling_price';
+            $sql = "SELECT i.id, i.item_code, i.item_name, i.barcode, i.mrp, i.net_srate, i.retail_price,
+                           i.{$priceColumn} AS price, bu.short_code AS unit_code
+                    FROM items i
+                    LEFT JOIN stock_units bu ON bu.id = i.base_unit_id
+                    WHERE i.is_active = 1";
+        } else {
+            $sql = "SELECT i.id, i.item_code, i.item_name, i.barcode, i.mrp, i.net_srate, i.retail_price,
+                           itp.price AS price, bu.short_code AS unit_code
+                    FROM items i
+                    LEFT JOIN stock_units bu ON bu.id = i.base_unit_id
+                    LEFT JOIN item_pricing_type_prices itp ON itp.item_id = i.id AND itp.pricing_type_code = :pt_code
+                    WHERE i.is_active = 1";
+            $params['pt_code'] = $type;
+        }
+
         if ($search !== '') {
             $sql .= ' AND (i.item_name LIKE :search_name OR i.item_code LIKE :search_code OR i.barcode LIKE :search_barcode)';
             $params['search_name'] = "%{$search}%";
@@ -1301,11 +1330,7 @@ class ItemController
         PermissionMiddleware::require($claims, 'catalog.manage_items');
 
         $body = json_decode(file_get_contents('php://input'), true) ?? [];
-        $type = $body['pricing_type'] ?? '';
-        if (!in_array($type, ['retail', 'wholesale'], true)) {
-            Response::error('pricing_type must be retail or wholesale', 422);
-        }
-        $priceColumn = $type === 'retail' ? 'retail_selling_price' : 'wholesale_selling_price';
+        $type = $this->resolveValidPricingType((string) ($body['pricing_type'] ?? ''));
 
         $items = $body['items'] ?? [];
         if (!is_array($items) || empty($items)) {
@@ -1338,9 +1363,21 @@ class ItemController
 
         $this->pdo->beginTransaction();
         try {
-            $stmt = $this->pdo->prepare("UPDATE items SET {$priceColumn} = :price WHERE id = :id");
-            foreach ($updates as $u) {
-                $stmt->execute(['price' => $u['price'], 'id' => $u['item_id']]);
+            if (in_array($type, ['retail', 'wholesale'], true)) {
+                $priceColumn = $type === 'retail' ? 'retail_selling_price' : 'wholesale_selling_price';
+                $stmt = $this->pdo->prepare("UPDATE items SET {$priceColumn} = :price WHERE id = :id");
+                foreach ($updates as $u) {
+                    $stmt->execute(['price' => $u['price'], 'id' => $u['item_id']]);
+                }
+            } else {
+                $stmt = $this->pdo->prepare(
+                    'INSERT INTO item_pricing_type_prices (item_id, pricing_type_code, price)
+                     VALUES (:id, :code, :price)
+                     ON DUPLICATE KEY UPDATE price = VALUES(price)'
+                );
+                foreach ($updates as $u) {
+                    $stmt->execute(['id' => $u['item_id'], 'code' => $type, 'price' => $u['price']]);
+                }
             }
             $this->pdo->commit();
         } catch (\Throwable $e) {

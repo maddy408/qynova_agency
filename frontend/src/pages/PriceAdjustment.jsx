@@ -1,8 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Tag, AlertCircle, Search, X } from 'lucide-react';
+import { Tag, AlertCircle, Search, X, Plus } from 'lucide-react';
 import { pricingApi } from '../api/catalog';
+import { pricingTypesApi } from '../api/parties';
 import { Button } from '../components/Button.jsx';
 
 export function PricingPanel({ type, label }) {
@@ -10,6 +11,11 @@ export function PricingPanel({ type, label }) {
   const [edits, setEdits] = useState({});
   const [message, setMessage] = useState(null);
   const queryClient = useQueryClient();
+
+  useEffect(() => {
+    setEdits({});
+    setMessage(null);
+  }, [type]);
 
   const query = useQuery({
     queryKey: ['pricing', type, search],
@@ -172,25 +178,78 @@ export function PricingPanel({ type, label }) {
 
 export function PriceAdjustment({ defaultTab, hideHeader = false, lockTab = false }) {
   const [searchParams, setSearchParams] = useSearchParams();
+  const queryClient = useQueryClient();
+  const pricingTypesQuery = useQuery({
+    queryKey: ['pricing-types'],
+    queryFn: pricingTypesApi.list,
+  });
+
+  const tierTabs = useMemo(() => {
+    const raw = Array.isArray(pricingTypesQuery.data) ? pricingTypesQuery.data : [];
+    const custom = raw.filter((pt) => pt.code && pt.code !== 'normal');
+    if (custom.length === 0) {
+      return [
+        { code: 'wholesale', name: 'Wholesale' },
+        { code: 'retail', name: 'Retail' },
+      ];
+    }
+    return custom;
+  }, [pricingTypesQuery.data]);
+
   const tabParam = searchParams.get('tab');
-  const initial = defaultTab || (tabParam === 'retail' ? 'retail' : 'wholesale');
+  const initial = defaultTab || (tabParam && tierTabs.some((t) => t.code === tabParam) ? tabParam : 'wholesale');
   const [activeTab, setActiveTab] = useState(initial);
+  const [newTypeName, setNewTypeName] = useState('');
+  const [createError, setCreateError] = useState('');
+  const [createSuccess, setCreateSuccess] = useState('');
+  const newTypeInputRef = useRef(null);
 
   useEffect(() => {
-    if (!lockTab && (tabParam === 'retail' || tabParam === 'wholesale')) {
+    if (!lockTab && tabParam && tierTabs.some((t) => t.code === tabParam)) {
       setActiveTab(tabParam);
     }
-  }, [tabParam, lockTab]);
+  }, [tabParam, lockTab, tierTabs]);
+
+  const createTypeMutation = useMutation({
+    mutationFn: (name) => pricingTypesApi.create({ name }),
+    onSuccess: (created) => {
+      queryClient.invalidateQueries({ queryKey: ['pricing-types'] });
+      setNewTypeName('');
+      setCreateError('');
+      setCreateSuccess(`Pricing type "${created.name}" ready!`);
+      setTimeout(() => setCreateSuccess(''), 3000);
+      if (created?.code && created.code !== 'normal') {
+        setActiveTab(created.code);
+        if (!hideHeader) setSearchParams({ tab: created.code });
+      }
+    },
+    onError: (err) => {
+      setCreateError(err?.response?.data?.error || 'Failed to create pricing type.');
+    },
+  });
+
+  const handleCreateType = (e) => {
+    e.preventDefault();
+    const trimmed = newTypeName.trim();
+    if (!trimmed) {
+      setCreateError('Please enter a pricing type name (e.g. Sunrise Debtor).');
+      newTypeInputRef.current?.focus();
+      return;
+    }
+    setCreateError('');
+    createTypeMutation.mutate(trimmed);
+  };
 
   const handleTabChange = (t) => {
     setActiveTab(t);
-    setSearchParams({ tab: t });
+    if (!hideHeader) setSearchParams({ tab: t });
   };
 
   const currentTab = lockTab && defaultTab ? defaultTab : activeTab;
+  const activeTierObj = tierTabs.find((t) => t.code === currentTab) || { code: currentTab, name: currentTab.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {!hideHeader && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#D5E3F7] pb-5">
           <div className="flex items-center gap-3">
@@ -202,46 +261,58 @@ export function PriceAdjustment({ defaultTab, hideHeader = false, lockTab = fals
                 Price Adjustment
               </h1>
               <p className="text-xs font-medium text-slate-500 mt-0.5">
-                Manage wholesale &amp; retail selling prices across your product catalog
+                Create pricing types &amp; manage per-product selling prices across your catalog
               </p>
             </div>
           </div>
-
-          {/* Sub-nav tabs */}
-          {!lockTab && (
-            <div className="flex items-center gap-1.5 bg-[#EDF5FF] p-1.5 rounded-2xl border border-[#D5E3F7]">
-              <button
-                type="button"
-                onClick={() => handleTabChange('wholesale')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                  currentTab === 'wholesale'
-                    ? 'bg-gradient-to-r from-[#0B1B45] via-[#142B5C] to-[#1C3675] text-white shadow-xs'
-                    : 'text-slate-600 hover:text-[#0B1B45] hover:bg-white/60'
-                }`}
-              >
-                Wholesale Price
-              </button>
-              <button
-                type="button"
-                onClick={() => handleTabChange('retail')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                  currentTab === 'retail'
-                    ? 'bg-gradient-to-r from-[#0B1B45] via-[#142B5C] to-[#1C3675] text-white shadow-xs'
-                    : 'text-slate-600 hover:text-[#0B1B45] hover:bg-white/60'
-                }`}
-              >
-                Retail Price
-              </button>
-            </div>
-          )}
         </div>
       )}
 
-      {currentTab === 'wholesale' ? (
-        <PricingPanel type="wholesale" label="Wholesale" />
-      ) : (
-        <PricingPanel type="retail" label="Retail" />
+      {!lockTab && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-[#D5E3F7] bg-[#F8FAFD] p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5 bg-[#EDF5FF] p-1.5 rounded-2xl border border-[#D5E3F7]">
+              {tierTabs.map((pt) => (
+                <button
+                  key={pt.code}
+                  type="button"
+                  onClick={() => handleTabChange(pt.code)}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                    currentTab === pt.code
+                      ? 'bg-gradient-to-r from-[#0B1B45] via-[#142B5C] to-[#1C3675] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-[#0B1B45] hover:bg-white/60'
+                  }`}
+                >
+                  {pt.name}
+                </button>
+              ))}
+            </div>
+
+            <form onSubmit={handleCreateType} className="flex flex-wrap items-center gap-2">
+              <input
+                ref={newTypeInputRef}
+                type="text"
+                value={newTypeName}
+                onChange={(e) => { setNewTypeName(e.target.value); setCreateError(''); }}
+                placeholder="New pricing type (e.g. Sunrise Debtor)"
+                className="w-60 rounded-xl border border-[#D5E3F7] bg-white px-3 py-1.5 text-xs font-semibold text-[#0B1B45] placeholder-slate-400 focus:border-[#2449C6] focus:ring-2 focus:ring-[#2449C6]/15 focus:outline-none"
+              />
+              <Button
+                type="submit"
+                size="sm"
+                icon={<Plus size={14} />}
+                disabled={createTypeMutation.isPending}
+              >
+                {createTypeMutation.isPending ? 'Adding…' : 'Create Pricing Type'}
+              </Button>
+            </form>
+          </div>
+          {createError && <div className="text-xs font-bold text-rose-600">{createError}</div>}
+          {createSuccess && <div className="text-xs font-bold text-emerald-700">{createSuccess}</div>}
+        </div>
       )}
+
+      <PricingPanel type={currentTab} label={activeTierObj.name} />
     </div>
   );
 }

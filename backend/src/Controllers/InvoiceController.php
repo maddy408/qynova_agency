@@ -380,11 +380,22 @@ class InvoiceController
             return [[], [], "Missing permission '{$requiredBillingPerm}'"];
         }
 
-        // price_type (Phase 14) is independent of bill_type — it only picks
-        // which rate resolveSellingPrice() returns, never whether GST applies.
-        $priceType = $body['price_type'] ?? 'normal';
-        if (!in_array($priceType, ['normal', 'retail', 'wholesale'], true)) {
-            return [[], [], 'price_type must be normal, retail or wholesale'];
+        // price_type (Phase 14 + dynamic pricing types) is independent of
+        // bill_type — it only picks which rate resolveSellingPrice() returns.
+        $priceType = strtolower(trim((string) ($body['price_type'] ?? 'normal'))) ?: 'normal';
+        $allowedPriceTypes = ['normal', 'retail', 'wholesale'];
+        try {
+            $ptRows = $this->pdo->query('SELECT code FROM pricing_types')->fetchAll(PDO::FETCH_COLUMN);
+            if (!empty($ptRows)) {
+                $allowedPriceTypes = array_values(array_unique(array_merge(
+                    $allowedPriceTypes,
+                    array_map(fn ($c) => strtolower(trim((string) $c)), $ptRows)
+                )));
+            }
+        } catch (\Throwable) {
+        }
+        if (!in_array($priceType, $allowedPriceTypes, true)) {
+            return [[], [], "Invalid price_type '{$priceType}'"];
         }
 
         $customerId = !empty($body['customer_id']) ? (int) $body['customer_id'] : null;
@@ -438,6 +449,7 @@ class InvoiceController
             if (!$item) {
                 return [[], [], "Item {$line['item_id']} not found"];
             }
+            $item = \App\Models\ItemModel::attachPricingPrices($this->pdo, [$item])[0];
 
             if (!$canEditPrice) {
                 unset($line['rate']);

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, Alert, Platform, Modal } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { itemsApi, categoriesApi, stockUnitsApi } from '../../api/catalog';
-import { customersApi } from '../../api/parties';
+import { customersApi, pricingTypesApi } from '../../api/parties';
 import { invoicesApi } from '../../api/invoices';
 import { settingsApi } from '../../api/admin';
 import { friendlyErrorMessage } from '../../api/client';
@@ -53,6 +53,7 @@ export function POSScreen() {
 
   const itemsQuery = useQuery({ queryKey: ['items', ''], queryFn: () => itemsApi.list('') });
   const customersQuery = useQuery({ queryKey: ['customers'], queryFn: customersApi.list });
+  const pricingTypesQuery = useQuery({ queryKey: ['pricing-types'], queryFn: pricingTypesApi.list });
   const categoriesQuery = useQuery({ queryKey: ['categories'], queryFn: categoriesApi.list });
   const unitsQuery = useQuery({ queryKey: ['stock-units'], queryFn: stockUnitsApi.list });
   const heldQuery = useQuery({ queryKey: ['invoices', 'held'], queryFn: () => invoicesApi.list('held') });
@@ -375,16 +376,19 @@ export function POSScreen() {
           </TouchableOpacity>
         </View>
         <View style={styles.segment}>
-          {['normal', 'retail', 'wholesale'].map((pt) => (
+          {(Array.isArray(pricingTypesQuery.data) && pricingTypesQuery.data.length > 0
+            ? pricingTypesQuery.data
+            : [{ code: 'normal', name: 'Normal' }, { code: 'retail', name: 'Retail' }, { code: 'wholesale', name: 'Wholesale' }]
+          ).map((pt) => (
             <TouchableOpacity
-              key={pt}
-              style={[styles.segmentBtn, priceType === pt && styles.segmentBtnActive]}
+              key={pt.code}
+              style={[styles.segmentBtn, priceType === pt.code && styles.segmentBtnActive]}
               onPress={() => {
-                setPriceType(pt);
-                setCart((prev) => prev.map((l) => ({ ...l, rate: resolveSellingPrice(l.item, l.unit_id, pt).rate })));
+                setPriceType(pt.code);
+                setCart((prev) => prev.map((l) => ({ ...l, rate: resolveSellingPrice(l.item, l.unit_id, pt.code).rate })));
               }}
             >
-              <Text style={priceType === pt ? styles.segmentTextActive : styles.segmentText}>{pt === 'normal' ? 'Normal' : pt === 'retail' ? 'Retail' : 'Wholesale'}</Text>
+              <Text style={priceType === pt.code ? styles.segmentTextActive : styles.segmentText}>{pt.name}</Text>
             </TouchableOpacity>
           ))}
         </View>

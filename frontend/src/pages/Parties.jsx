@@ -34,6 +34,7 @@ function CustomersPanel({ canManage }) {
   });
   const routesQuery = useQuery({ queryKey: ['routes'], queryFn: routesApi.list });
   const citiesQuery = useQuery({ queryKey: ['cities'], queryFn: citiesApi.list });
+  const pricingTypesQuery = useQuery({ queryKey: ['pricing-types'], queryFn: pricingTypesApi.list });
 
   const routes = routesQuery.data || [];
   const cities = citiesQuery.data || [];
@@ -190,11 +191,25 @@ function CustomersPanel({ canManage }) {
   const routeMap = new Map(routes.map((r) => [r.id, r.name]));
   const cityMap = new Map(cities.map((c) => [c.id, c.name]));
   const filtered = rows;
-  const pricingOptions = Array.from(
-    new Set(
-      ['normal', 'retail', 'wholesale', ...rows.map((r) => r.pricing_type).filter(Boolean), pricingType].filter(Boolean)
-    )
-  );
+  const pricingOptions = (() => {
+    const map = new Map([
+      ['normal', 'Normal'],
+      ['retail', 'Retail'],
+      ['wholesale', 'Wholesale'],
+    ]);
+    (Array.isArray(pricingTypesQuery.data) ? pricingTypesQuery.data : []).forEach((pt) => {
+      if (pt?.code) map.set(pt.code, pt.name || pt.code);
+    });
+    rows.forEach((r) => {
+      if (r.pricing_type && !map.has(r.pricing_type)) {
+        map.set(r.pricing_type, r.pricing_type.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
+      }
+    });
+    if (pricingType && !map.has(pricingType)) {
+      map.set(pricingType, pricingType.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
+    }
+    return Array.from(map.entries()).map(([code, name]) => ({ code, name }));
+  })();
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -310,8 +325,8 @@ function CustomersPanel({ canManage }) {
                 <label className="block text-xs font-bold uppercase tracking-wider text-[#0B1B45] mb-1">Pricing Type</label>
                 <select value={pricingType} onChange={(e) => setPricingType(e.target.value)} disabled={!canManage} className="w-full rounded-xl border border-[#D5E3F7] bg-white px-3 py-2 text-sm font-medium text-[#0B1B45] shadow-xs outline-none transition focus:border-[#2449C6] focus:ring-2 focus:ring-[#2449C6]/15">
                   {pricingOptions.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt.charAt(0).toUpperCase() + opt.slice(1)}
+                    <option key={opt.code} value={opt.code}>
+                      {opt.name}
                     </option>
                   ))}
                 </select>
@@ -503,6 +518,7 @@ function CustomersPanel({ canManage }) {
                       const result = await customersApi.importCommit(importFile);
                       setImportResult(result);
                       invalidate();
+                      queryClient.invalidateQueries({ queryKey: ['pricing-types'] });
                       if (result.invalid_rows === 0 && (result.inserted > 0 || result.updated > 0)) {
                         showSuccess(`Import successful — ${result.inserted} added, ${result.updated} updated.`);
                       }
@@ -518,6 +534,12 @@ function CustomersPanel({ canManage }) {
                     Total: {importResult.total_rows} · Valid: {importResult.valid_rows} · Invalid: {importResult.invalid_rows}
                     {importResult.committed && ` · Inserted: ${importResult.inserted} · Updated: ${importResult.updated}`}
                   </div>
+                  {importResult.new_pricing_types?.length > 0 && (
+                    <div className="mt-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-emerald-800 font-semibold">
+                      {importResult.committed ? 'Auto-created pricing types in Settings: ' : 'New pricing types (will auto-create on commit): '}
+                      {importResult.new_pricing_types.join(', ')}
+                    </div>
+                  )}
                   {importResult.rows.filter((r) => r.errors.length > 0).length > 0 && (
                     <div className="mt-2 max-h-40 overflow-y-auto rounded-xl border border-red-200 bg-red-50 p-2.5">
                       {importResult.rows.filter((r) => r.errors.length > 0).map((r) => (

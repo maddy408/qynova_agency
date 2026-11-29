@@ -1459,3 +1459,24 @@ CREATE TABLE IF NOT EXISTS gst_response_import_logs (
 -- Managed via migration 20261128_104500_sync_customer_opening_balance_ledger.sql
 -- and 20261128_144500_sync_customer_credit_balance.sql.
 
+-- =====================================================================
+-- Source: 20261129_080500_dynamic_pricing_types_and_item_prices.sql
+-- =====================================================================
+ALTER TABLE invoices MODIFY COLUMN price_type VARCHAR(100) NOT NULL DEFAULT 'normal';
+
+CREATE TABLE IF NOT EXISTS item_pricing_type_prices (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  item_id INT UNSIGNED NOT NULL,
+  pricing_type_code VARCHAR(100) NOT NULL,
+  price DECIMAL(12,2) NOT NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_item_pricing_type (item_id, pricing_type_code),
+  KEY idx_pricing_type_code (pricing_type_code),
+  CONSTRAINT fk_item_pt_item FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version VARCHAR(100) PRIMARY KEY,
+  applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+

@@ -25,7 +25,7 @@ export function A4Template({ data }) {
           <div style={{ fontWeight: 'bold', fontSize: 16 }}>{isGst ? 'TAX INVOICE' : 'INVOICE (NON-GST)'}</div>
           {invoice.price_type && invoice.price_type !== 'normal' && (
             <div style={{ fontSize: 11, fontWeight: 'bold', color: printColors['print-amber'] }}>
-              {invoice.price_type === 'wholesale' ? 'WHOLESALE PRICING' : 'RETAIL PRICING'}
+              {String(invoice.price_type).replace(/_/g, ' ').toUpperCase()} PRICING
             </div>
           )}
           <div style={{ fontWeight: 'bold', color: printColors['print-blue'] }}>BILL NO: {invoice.invoice_no || 'HELD'}</div>

@@ -110,9 +110,8 @@ class PreviousWeekPriceService
             $unitCode = (string) ($uStmt->fetchColumn() ?: $unitCode);
         }
 
-        $tier = in_array(strtolower($pricingTier), ['retail', 'wholesale', 'normal'], true)
-            ? strtolower($pricingTier)
-            : 'normal';
+        $tier = strtolower(trim($pricingTier)) ?: 'normal';
+        $item = ItemModel::attachPricingPrices($this->pdo, [$item])[0];
 
         // Resolve current selling price using existing ItemModel resolver
         $resolvedCurrent = ItemModel::resolveSellingPrice($item, $effectiveUnitId, $tier);

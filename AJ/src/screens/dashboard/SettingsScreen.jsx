@@ -3,6 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet, Alert,
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { settingsApi } from '../../api/admin';
 import { pricingApi } from '../../api/catalog';
+import { pricingTypesApi } from '../../api/parties';
 import { friendlyErrorMessage } from '../../api/client';
 import { useAuth } from '../../hooks/useAuth';
 import { colors } from '../../theme/colors';
@@ -686,6 +687,89 @@ function PriceAdjustmentPanel({ type, label }) {
   );
 }
 
+function DynamicPriceAdjustmentTab() {
+  const queryClient = useQueryClient();
+  const pricingTypesQuery = useQuery({ queryKey: ['pricing-types'], queryFn: pricingTypesApi.list });
+  const tierTabs = useMemo(() => {
+    const raw = Array.isArray(pricingTypesQuery.data) ? pricingTypesQuery.data : [];
+    const filtered = raw.filter((pt) => pt.code && pt.code !== 'normal');
+    if (filtered.length === 0) {
+      return [{ code: 'wholesale', name: 'Wholesale' }, { code: 'retail', name: 'Retail' }];
+    }
+    return filtered;
+  }, [pricingTypesQuery.data]);
+
+  const [selectedType, setSelectedType] = useState('wholesale');
+  const [newName, setNewName] = useState('');
+
+  const createMutation = useMutation({
+    mutationFn: (name) => pricingTypesApi.create({ name }),
+    onSuccess: (created) => {
+      queryClient.invalidateQueries({ queryKey: ['pricing-types'] });
+      setNewName('');
+      if (created?.code && created.code !== 'normal') {
+        setSelectedType(created.code);
+      }
+      Alert.alert('Created', `Pricing type "${created.name}" is ready.`);
+    },
+    onError: (e) => Alert.alert('Error', friendlyErrorMessage(e)),
+  });
+
+  const activeTier = tierTabs.find((t) => t.code === selectedType) || tierTabs[0];
+
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={{ paddingHorizontal: 12, paddingTop: 10, paddingBottom: 6, backgroundColor: colors.card, borderBottomWidth: 1, borderBottomColor: colors.borderSoft }}>
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+          <TextInput
+            value={newName}
+            onChangeText={setNewName}
+            placeholder="New pricing type (e.g. Sunrise Debtor)"
+            placeholderTextColor={colors.inkMuted}
+            style={[styles.searchInput, { flex: 1, borderWidth: 1, borderColor: colors.borderSoft, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: colors.page }]}
+          />
+          <TouchableOpacity
+            style={[styles.saveBatchBtn, createMutation.isPending && styles.saveBatchBtnDisabled]}
+            disabled={createMutation.isPending}
+            onPress={() => {
+              const trimmed = newName.trim();
+              if (!trimmed) {
+                Alert.alert('Required', 'Please enter a pricing type name (e.g. Sunrise Debtor).');
+                return;
+              }
+              createMutation.mutate(trimmed);
+            }}
+          >
+            <Text style={styles.saveBatchBtnText}>{createMutation.isPending ? '...' : '+ Add'}</Text>
+          </TouchableOpacity>
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+          {tierTabs.map((pt) => {
+            const active = pt.code === activeTier.code;
+            return (
+              <TouchableOpacity
+                key={pt.code}
+                onPress={() => setSelectedType(pt.code)}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                  borderRadius: 16,
+                  backgroundColor: active ? colors.navbar : colors.page,
+                  borderWidth: 1,
+                  borderColor: active ? colors.gold : colors.borderSoft,
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '700', color: active ? colors.gold : colors.ink }}>{pt.name}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
+      <PriceAdjustmentPanel type={activeTier.code} label={activeTier.name} />
+    </View>
+  );
+}
+
 // -----------------------------------------------------------------------------
 // 4. Main Settings Screen Component
 // -----------------------------------------------------------------------------
@@ -698,7 +782,7 @@ export function SettingsScreen() {
         <SegmentedTabs
           tabs={[
             { key: 'general', label: 'General' },
-            { key: 'price', label: 'Wholesale' },
+            { key: 'price', label: 'Price Adj.' },
             { key: 'staff_price', label: 'Staff Price' },
             { key: 'staff', label: 'Staff' },
           ]}
@@ -708,7 +792,7 @@ export function SettingsScreen() {
       </View>
       <View style={{ flex: 1, marginTop: 4 }}>
         {tab === 'general' && <GeneralSettingsTab />}
-        {tab === 'price' && <PriceAdjustmentPanel type="wholesale" label="Wholesale" />}
+        {tab === 'price' && <DynamicPriceAdjustmentTab />}
         {tab === 'staff_price' && <PriceAdjustmentPanel type="retail" label="Staff Retail" />}
         {tab === 'staff' && <StaffScreen />}
       </View>

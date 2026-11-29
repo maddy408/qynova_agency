@@ -32,6 +32,7 @@ use App\Controllers\UserController;
 use App\Controllers\VanStockController;
 use App\Helpers\Response;
 use App\Helpers\Router;
+use App\Services\SchemaAutoMigrateService;
 use App\Middleware\CorsMiddleware;
 use App\Middleware\JwtAuthMiddleware;
 use App\Middleware\PermissionMiddleware;
@@ -52,6 +53,7 @@ if (!str_starts_with($uri, '/api') && $uri !== '/') {
 }
 
 $pdo = get_pdo();
+SchemaAutoMigrateService::ensure($pdo);
 $router = new Router();
 
 // ---------------------------------------------------------------

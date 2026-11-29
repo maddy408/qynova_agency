@@ -17,7 +17,7 @@ export function ThermalTemplate({ data }) {
       <hr />
       <div>Bill No: {invoice.invoice_no || 'HELD'}</div>
       {invoice.price_type && invoice.price_type !== 'normal' && (
-        <div style={{ fontWeight: 'bold' }}>{invoice.price_type === 'wholesale' ? 'WHOLESALE PRICING' : 'RETAIL PRICING'}</div>
+        <div style={{ fontWeight: 'bold' }}>{String(invoice.price_type).replace(/_/g, ' ').toUpperCase()} PRICING</div>
       )}
       <div>Date: {invoice.invoice_date} {invoice.vehicle_no ? `Veh: ${invoice.vehicle_no}` : ''}</div>
       <div>Customer: {invoice.customer_name || 'Walk-in'}</div>

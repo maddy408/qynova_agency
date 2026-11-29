@@ -26,7 +26,7 @@ import {
   Keyboard,
 } from 'lucide-react';
 import { itemsApi, stockUnitsApi, categoriesApi } from '../api/catalog';
-import { customersApi } from '../api/parties';
+import { customersApi, pricingTypesApi } from '../api/parties';
 import { invoicesApi } from '../api/invoices';
 import { stockHubApi, customerPrebookingsApi } from '../api/purchasing';
 import { settingsApi } from '../api/admin';
@@ -178,6 +178,7 @@ export function POS() {
   const selectedBranchId = useBranchStore((state) => state.selectedBranchId);
   const itemsQuery = useQuery({ queryKey: ['items', ''], queryFn: () => itemsApi.list('') });
   const customersQuery = useQuery({ queryKey: ['customers'], queryFn: customersApi.list });
+  const pricingTypesQuery = useQuery({ queryKey: ['pricing-types'], queryFn: pricingTypesApi.list });
   const unitsQuery = useQuery({ queryKey: ['stock-units'], queryFn: stockUnitsApi.list });
   const categoriesQuery = useQuery({ queryKey: ['categories'], queryFn: categoriesApi.list });
   const heldQuery = useQuery({ queryKey: ['invoices', 'held'], queryFn: () => invoicesApi.list('held') });
@@ -1249,18 +1250,27 @@ export function POS() {
         </div>
 
         {/* Right: Pricing Type Pills */}
-        <div className="flex items-center gap-1.5">
-          <div className="inline-flex rounded-full bg-[#F1F5F9] p-0.5 border border-[#CBD5E1]">
-            {[
-              { key: 'normal', label: 'Normal' },
-              { key: 'retail', label: 'Retail' },
-              { key: 'wholesale', label: 'Wholesale' },
-            ].map((opt) => (
+        <div className="flex items-center gap-1.5 overflow-x-auto max-w-full">
+          <div className="inline-flex flex-wrap rounded-2xl bg-[#F1F5F9] p-0.5 border border-[#CBD5E1]">
+            {(() => {
+              const raw = Array.isArray(pricingTypesQuery.data) ? pricingTypesQuery.data : [];
+              const list = raw.length > 0
+                ? raw.map((pt) => ({ key: pt.code, label: pt.name }))
+                : [
+                    { key: 'normal', label: 'Normal' },
+                    { key: 'retail', label: 'Retail' },
+                    { key: 'wholesale', label: 'Wholesale' },
+                  ];
+              if (priceType && !list.some((o) => o.key === priceType)) {
+                list.push({ key: priceType, label: priceType.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) });
+              }
+              return list;
+            })().map((opt) => (
               <button
                 key={opt.key}
                 type="button"
                 onClick={() => changePriceType(opt.key)}
-                className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
+                className={`px-3 py-1 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
                   priceType === opt.key
                     ? 'bg-gradient-to-r from-[#0B1B45] to-[#2449C6] text-white shadow-xs'
                     : 'text-[#475569] hover:text-[#0B1B45]'

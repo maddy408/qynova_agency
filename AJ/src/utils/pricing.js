@@ -24,13 +24,20 @@ export function resolveUnitPricing(item, unitId) {
   };
 }
 
-/** Mirrors ItemModel::resolveSellingPrice — Normal/Retail/Wholesale price resolution. */
+/** Mirrors ItemModel::resolveSellingPrice — Normal/Retail/Wholesale/custom price resolution. */
 export function resolveSellingPrice(item, unitId, priceType = 'normal') {
   const unitPricing = resolveUnitPricing(item, unitId);
+  const normalized = String(priceType || 'normal').trim().toLowerCase() || 'normal';
 
-  if (priceType === 'wholesale' || priceType === 'retail') {
-    const column = priceType === 'wholesale' ? 'wholesale_selling_price' : 'retail_selling_price';
+  if (normalized === 'wholesale' || normalized === 'retail') {
+    const column = normalized === 'wholesale' ? 'wholesale_selling_price' : 'retail_selling_price';
     const raw = item[column];
+    const configured = raw !== null && raw !== undefined && raw !== '';
+    return { rate: configured ? Number(raw) : unitPricing.net_srate, mrp: unitPricing.mrp, configured };
+  }
+
+  if (normalized !== 'normal') {
+    const raw = item?.pricing_prices?.[normalized];
     const configured = raw !== null && raw !== undefined && raw !== '';
     return { rate: configured ? Number(raw) : unitPricing.net_srate, mrp: unitPricing.mrp, configured };
   }
