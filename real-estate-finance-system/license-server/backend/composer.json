@@ -1,0 +1,20 @@
+{
+    "name": "realestate-finance/license-server",
+    "description": "Cloud License Management Server - independent control plane for customer licenses and device activation. Deployed separately from the customer-facing application (Part 7 of the spec).",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "php": ">=8.2",
+        "ext-pdo": "*",
+        "ext-pdo_mysql": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "LicenseServer\\": "src/"
+        }
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "sort-packages": true
+    }
+}
