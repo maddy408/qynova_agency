@@ -5,55 +5,70 @@ const GENERAL_NAVIGATION_SHORTCUTS = [
   {
     keys: ['Esc'],
     desc: 'Close popup / Go back',
-    descTa: 'பாப்அப் மூட / பின்செல்ல',
+    descTa: 'பாப்அப் மூட / பின்னாடி போக',
   },
   {
     keys: ['Enter'],
     desc: 'Next field / Submit',
-    descTa: 'அடுத்த புலம் / சமர்ப்பிக்க',
+    descTa: 'அடுத்த பாக்ஸ் போக / ஓகே பண்ண',
   },
   {
     keys: ['↑', '↓'],
     desc: 'Move up / down',
-    descTa: 'மேலும் / கீழும் செல்ல',
+    descTa: 'மேலே / கீழே போக',
   },
   {
     keys: ['←', '→'],
     desc: 'Switch tabs / Sideways',
-    descTa: 'தாவல்கள் / பக்கவாட்டில் மாற',
+    descTa: 'பக்கத்துல மாற / நகர',
   },
 ];
 
 const POS_BILLING_SHORTCUTS = [
   {
+    keys: ['F2'],
+    desc: 'Focus Qty input',
+    descTa: 'நேரா Qty பாக்ஸ் போக',
+  },
+  {
+    keys: ['F3'],
+    desc: 'Focus Customer input',
+    descTa: 'நேரா கஸ்டமர் பாக்ஸ் போக',
+  },
+  {
+    keys: ['F12'],
+    desc: 'Proceed to payment / Complete',
+    descTa: 'பில் பேமெண்ட் பண்ண',
+  },
+  {
     keys: ['F6', 'Ctrl + S'],
     desc: 'Save bill / Proceed to pay',
-    descTa: 'பில் சேமிக்க / கட்டணம் தொடர',
+    descTa: 'பில் சேவ் / பேமெண்ட் பண்ண',
   },
   {
     keys: ['Enter'],
-    desc: 'Add product / Select',
-    descTa: 'பொருள் சேர்க்க / தேர்வு செய்க',
+    desc: 'Add product / Next field',
+    descTa: 'பொருள் சேர்க்க / அடுத்த பாக்ஸ் போக',
   },
   {
     keys: ['Tab'],
     desc: 'Jump to cart table',
-    descTa: 'கார்ட் அட்டவணைக்கு செல்ல',
+    descTa: 'பில் டேபிள் (Qty) போக',
   },
   {
     keys: ['↑', '↓'],
     desc: 'Move rows / items',
-    descTa: 'வரிசைகள் / பொருட்களில் நகர',
+    descTa: 'மேலே / கீழே உள்ள பொருளுக்கு போக',
   },
   {
     keys: ['←', '→'],
-    desc: 'Switch cell / Payment',
-    descTa: 'செல் / கட்டண முறைக்கு மாற',
+    desc: 'Switch cell / Customer-Product',
+    descTa: 'கஸ்டமர் ↔ பொருள் / பக்கத்து பாக்ஸ் மாற',
   },
   {
     keys: ['Esc'],
     desc: 'Cancel / Return to POS',
-    descTa: 'ரத்து / POS-க்கு திரும்ப',
+    descTa: 'மூட / பொருள் தேட திரும்ப',
   },
 ];
 
@@ -98,7 +113,7 @@ export function KeyboardShortcutsModal({ isOpen, onClose }) {
                 <Keyboard size={15} />
               </div>
               <h1 className="text-sm sm:text-base font-extrabold text-[#0B1B45] tracking-tight">
-                Keyboard Shortcuts
+                {lang === 'ta' ? 'கீபோர்ட் ஷார்ட்கட்' : 'Keyboard Shortcuts'}
               </h1>
             </div>
           </div>
@@ -154,7 +169,7 @@ export function KeyboardShortcutsModal({ isOpen, onClose }) {
                 <Compass size={14} />
               </div>
               <h2 className="text-xs sm:text-sm font-extrabold text-[#0B1B45] tracking-wide">
-                General Navigation
+                {lang === 'ta' ? 'பொதுவான ஷார்ட்கட்' : 'General Navigation'}
               </h2>
             </div>
 
@@ -175,7 +190,7 @@ export function KeyboardShortcutsModal({ isOpen, onClose }) {
                       </span>
                     ))}
                   </div>
-                  <span className="text-xs font-semibold text-[#334155] truncate">
+                  <span className="text-xs font-semibold text-[#334155] leading-snug">
                     {lang === 'ta' ? item.descTa : item.desc}
                   </span>
                 </div>
@@ -191,7 +206,7 @@ export function KeyboardShortcutsModal({ isOpen, onClose }) {
                 <ShoppingCart size={14} />
               </div>
               <h2 className="text-xs sm:text-sm font-extrabold text-[#0B1B45] tracking-wide">
-                POS Billing
+                {lang === 'ta' ? 'POS பில்லிங் ஷார்ட்கட்' : 'POS Billing'}
               </h2>
             </div>
 
@@ -212,7 +227,7 @@ export function KeyboardShortcutsModal({ isOpen, onClose }) {
                       </span>
                     ))}
                   </div>
-                  <span className="text-xs font-semibold text-[#334155] truncate">
+                  <span className="text-xs font-semibold text-[#334155] leading-snug">
                     {lang === 'ta' ? item.descTa : item.desc}
                   </span>
                 </div>
@@ -235,9 +250,18 @@ export function KeyboardShortcutsModal({ isOpen, onClose }) {
               <span>Online</span>
             </div>
             <div className="flex items-center gap-1 text-[#64748B]">
-              <span>Press</span>
-              <kbd className="px-1.5 py-0.5 rounded border border-[#CBD5E1] bg-white font-mono text-[10px] text-[#0B1B45]">Esc</kbd>
-              <span>to return</span>
+              {lang === 'ta' ? (
+                <>
+                  <kbd className="px-1.5 py-0.5 rounded border border-[#CBD5E1] bg-white font-mono text-[10px] text-[#0B1B45]">Esc</kbd>
+                  <span>அழுத்தி திரும்பிப் போகலாம்</span>
+                </>
+              ) : (
+                <>
+                  <span>Press</span>
+                  <kbd className="px-1.5 py-0.5 rounded border border-[#CBD5E1] bg-white font-mono text-[10px] text-[#0B1B45]">Esc</kbd>
+                  <span>to return</span>
+                </>
+              )}
             </div>
           </div>
         </footer>
