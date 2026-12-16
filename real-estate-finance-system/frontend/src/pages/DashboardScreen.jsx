@@ -8,6 +8,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import BarChart from '../components/charts/BarChart';
 import GroupedBarChart from '../components/charts/GroupedBarChart';
 import { presetToRange } from '../support/dateRangePresets';
+import { useT } from '../support/i18n';
 
 function money(v) {
   return `₹${Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
@@ -30,6 +31,7 @@ function pct(part, total) {
 }
 
 export default function DashboardScreen() {
+  const t = useT();
   const user = useAuthStore((s) => s.user);
   const [summary, setSummary] = useState(null);
   const [error, setError] = useState(null);
@@ -71,10 +73,10 @@ export default function DashboardScreen() {
                 Executive Overview
               </span>
               <h1 className="mt-1.5 text-xl font-bold tracking-tight text-white">
-                Welcome back, {user?.full_name}
+                {t('welcome')}, {user?.full_name}
               </h1>
               <p className="mt-0.5 text-xs text-slate-300">
-                Real-time portfolio performance across finance loans, collections, liquidity, and land deals.
+                {t('overviewSub')}
               </p>
             </div>
 
@@ -84,26 +86,26 @@ export default function DashboardScreen() {
                 className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-600 transition-colors"
               >
                 <CashIcon className="h-3.5 w-3.5" />
-                Collect Due
+                {t('collectDue')}
               </Link>
               <Link
                 to="/finance"
                 className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-500 transition-colors"
               >
                 <PlusIcon className="h-3.5 w-3.5" />
-                New Loan
+                {t('newLoan')}
               </Link>
               <Link
                 to="/lands"
                 className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 border border-white/15 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20 transition-colors"
               >
-                Lands
+                {t('lands')}
               </Link>
               <Link
                 to="/reports"
                 className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 border border-white/15 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20 transition-colors"
               >
-                Reports
+                {t('reports')}
               </Link>
             </div>
           </div>

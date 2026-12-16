@@ -134,6 +134,12 @@ final class LandService
         return Money::formatRow($this->withCentDisplay($land), self::LAND_MONEY_KEYS);
     }
 
+    public function delete(string $id): void
+    {
+        $this->findByIdOrFail($id);
+        $this->lands->softDelete($id, gmdate('Y-m-d\TH:i:s\Z'));
+    }
+
     /** @return list<array<string,mixed>> */
     public function search(?string $query, ?string $status): array
     {

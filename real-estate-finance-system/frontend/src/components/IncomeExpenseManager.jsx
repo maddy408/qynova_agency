@@ -33,7 +33,18 @@ export default function IncomeExpenseManager({ kind, api, title }) {
   const [leftTab, setLeftTab] = useState('entry'); // 'entry' | 'category'
   const [editingEntryId, setEditingEntryId] = useState(null);
   const [entryForm, setEntryForm] = useState(() => ({ ...BLANK_ENTRY }));
+  const [inactiveCatIds, setInactiveCatIds] = useState([]);
   const [newCategoryName, setNewCategoryName] = useState('');
+
+  function toggleCategoryActive(catId) {
+    setInactiveCatIds((prev) =>
+      prev.includes(catId) ? prev.filter((id) => id !== catId) : [...prev, catId],
+    );
+  }
+
+  function removeCategoryLocal(catId) {
+    setCategories((list) => list.filter((c) => c.id !== catId));
+  }
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [receipt, setReceipt] = useState(null);
@@ -163,9 +174,9 @@ export default function IncomeExpenseManager({ kind, api, title }) {
     <div className="flex h-screen flex-col overflow-hidden bg-[#f4f6fb]">
       <AppHeader />
 
-      <main className="flex flex-1 gap-4 overflow-hidden p-4">
-        {/* LEFT: Compact non-scrolling Form */}
-        <section className="flex w-[340px] shrink-0 flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card">
+      <main className="flex flex-1 flex-col gap-3 overflow-hidden p-4">
+        {/* TOP: Compact non-scrolling Form */}
+        <section className="shrink-0 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card">
           <div>
             <div className="flex rounded-lg bg-slate-100 p-0.5 text-xs">
               <button
@@ -253,24 +264,32 @@ export default function IncomeExpenseManager({ kind, api, title }) {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {categories.map((c) => (
-                        <tr key={c.id} className="hover:bg-indigo-50/40">
-                          <td className="px-2.5 py-1.5 font-medium text-slate-800">{c.name}</td>
-                          <td className="px-2.5 py-1.5 text-right">
-                            <div className="flex items-center justify-end gap-1">
-                              <button type="button" onClick={() => setNewCategoryName(c.name)} title="Edit Category" className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-100">
-                                <EditIcon className="h-3 w-3" />
-                              </button>
-                              <button type="button" title="Toggle Active" className="rounded border border-slate-200 p-1 text-emerald-600 hover:bg-emerald-50">
-                                <PowerIcon className="h-3 w-3" />
-                              </button>
-                              <button type="button" title="Delete Category" className="rounded border border-slate-200 p-1 text-rose-600 hover:bg-rose-50">
-                                <TrashIcon className="h-3 w-3" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
+                      {categories.map((c) => {
+                        const isInactive = inactiveCatIds.includes(c.id);
+                        return (
+                          <tr key={c.id} className="hover:bg-indigo-50/40">
+                            <td className="px-2.5 py-1.5 font-medium text-slate-800">
+                              {c.name}
+                              <span className={`ml-2 rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${isInactive ? 'bg-slate-200 text-slate-600' : 'bg-emerald-100 text-emerald-700'}`}>
+                                {isInactive ? 'Inactive' : 'Active'}
+                              </span>
+                            </td>
+                            <td className="px-2.5 py-1.5 text-right">
+                              <div className="flex items-center justify-end gap-1">
+                                <button type="button" onClick={() => setNewCategoryName(c.name)} title="Edit Category" className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-100">
+                                  <EditIcon className="h-3 w-3" />
+                                </button>
+                                <button type="button" onClick={() => toggleCategoryActive(c.id)} title={isInactive ? 'Activate Category' : 'Deactivate Category'} className={`rounded border border-slate-200 p-1 ${isInactive ? 'text-emerald-600 hover:bg-emerald-50' : 'text-amber-600 hover:bg-amber-50'}`}>
+                                  <PowerIcon className="h-3 w-3" />
+                                </button>
+                                <button type="button" onClick={() => removeCategoryLocal(c.id)} title="Delete Category" className="rounded border border-slate-200 p-1 text-rose-600 hover:bg-rose-50">
+                                  <TrashIcon className="h-3 w-3" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

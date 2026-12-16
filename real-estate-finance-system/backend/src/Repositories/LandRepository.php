@@ -45,6 +45,12 @@ final class LandRepository
             ->execute(['status' => $status, 'updated_at' => $updatedAt, 'id' => $id]);
     }
 
+    public function softDelete(string $id, string $deletedAt): void
+    {
+        $this->pdo->prepare('UPDATE lands SET deleted_at = :deleted_at, updated_at = :deleted_at WHERE id = :id')
+            ->execute(['deleted_at' => $deletedAt, 'id' => $id]);
+    }
+
     /** @return array<string,mixed>|null */
     public function findById(string $id): ?array
     {

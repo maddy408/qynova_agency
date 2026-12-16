@@ -40,6 +40,7 @@ export default function FinancePage() {
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState(null);
+  const [editingLockedAmounts, setEditingLockedAmounts] = useState(false);
   const [form, setForm] = useState(BLANK);
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -82,6 +83,8 @@ export default function FinancePage() {
 
   function startEdit(doc) {
     setEditingId(doc.id);
+    const collected = Number(doc.principal_collected || 0) + Number(doc.profit_collected || 0);
+    setEditingLockedAmounts(collected > 0);
     setForm({
       ...BLANK,
       customer_id: doc.customer_id ?? '',
@@ -108,6 +111,7 @@ export default function FinancePage() {
 
   function cancelEdit() {
     setEditingId(null);
+    setEditingLockedAmounts(false);
     setForm((f) => ({ ...BLANK, customer_id: customers[0]?.id || f.customer_id || '' }));
     setError(null);
   }
@@ -210,8 +214,8 @@ export default function FinancePage() {
               )}
 
               <div className="grid grid-cols-2 gap-2">
-                <Field label="Principal *" type="number" step="0.01" min="0" value={form.principal_amount} onChange={(v) => setForm((f) => ({ ...f, principal_amount: v }))} required />
-                <Field label="Profit" type="number" step="0.01" min="0" value={form.profit_amount} onChange={(v) => setForm((f) => ({ ...f, profit_amount: v }))} />
+                <Field label={editingLockedAmounts ? 'Principal (Locked)' : 'Principal *'} type="number" step="0.01" min="0" disabled={editingLockedAmounts} value={form.principal_amount} onChange={(v) => setForm((f) => ({ ...f, principal_amount: v }))} required />
+                <Field label={editingLockedAmounts ? 'Profit (Locked)' : 'Profit'} type="number" step="0.01" min="0" disabled={editingLockedAmounts} value={form.profit_amount} onChange={(v) => setForm((f) => ({ ...f, profit_amount: v }))} />
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -415,7 +419,7 @@ export default function FinancePage() {
   );
 }
 
-function Field({ label, value, onChange, type = 'text', required, step, min }) {
+function Field({ label, value, onChange, type = 'text', required, step, min, disabled }) {
   return (
     <div>
       <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">{label}</label>
@@ -423,10 +427,11 @@ function Field({ label, value, onChange, type = 'text', required, step, min }) {
         type={type}
         step={step}
         min={min}
+        disabled={disabled}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         required={required}
-        className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+        className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs disabled:bg-slate-100 disabled:text-slate-500"
       />
     </div>
   );

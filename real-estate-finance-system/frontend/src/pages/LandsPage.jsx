@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AppHeader from '../components/AppHeader';
-import { CheckIcon, EyeIcon, PowerIcon } from '../components/Icons';
+import { CheckIcon, EditIcon, EyeIcon, PowerIcon, TrashIcon } from '../components/Icons';
 import Pagination, { usePagination } from '../components/Pagination';
 import { landsApi, landSalesApi } from '../api/landsApi';
 import { apiErrorMessage } from '../api/client';
@@ -32,6 +32,8 @@ export default function LandsPage() {
   const [buyers, setBuyers] = useState([]);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
+  const [buyerStateFilter, setBuyerStateFilter] = useState('all'); // 'all' | 'waiting' | 'assigned'
+  const [editingLandId, setEditingLandId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [leftTab, setLeftTab] = useState('land'); // 'land' | 'buyer'
   const [rightTab, setRightTab] = useState('lands'); // 'lands' | 'buyers' | 'paired'
@@ -108,13 +110,15 @@ export default function LandsPage() {
 
   const filteredBuyers = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return buyers;
-    return buyers.filter((b) =>
-      [b.buyer_name, b.contact, b.address]
+    return buyers.filter((b) => {
+      if (buyerStateFilter === 'waiting' && b.land_id) return false;
+      if (buyerStateFilter === 'assigned' && !b.land_id) return false;
+      if (!q) return true;
+      return [b.buyer_name, b.contact, b.address]
         .filter(Boolean)
-        .some((v) => String(v).toLowerCase().includes(q)),
-    );
-  }, [buyers, query]);
+        .some((v) => String(v).toLowerCase().includes(q));
+    });
+  }, [buyers, query, buyerStateFilter]);
 
   const activeRows = rightTab === 'lands' ? lands : rightTab === 'buyers' ? filteredBuyers : pairedMatches;
   const paged = usePagination(activeRows, page, pageSize);
@@ -125,19 +129,55 @@ export default function LandsPage() {
     loadAll(query, status);
   }
 
+  function startEditLand(land) {
+    setLeftTab('land');
+    setEditingLandId(land.id);
+    setLandForm({
+      land_name: land.land_name ?? '',
+      location: land.location ?? '',
+      survey_number: land.survey_number ?? '',
+      patta_number: land.patta_number ?? '',
+      owner_name: land.owner_name ?? '',
+      owner_mobile: land.owner_mobile ?? '',
+      total_cent: land.total_cent ?? '',
+      rate_per_cent: land.rate_per_cent ?? '',
+      notes: land.notes ?? '',
+    });
+    setError(null);
+  }
+
   async function handleCreateLand(e) {
     e.preventDefault();
     setSubmitting(true);
     setError(null);
     try {
-      await landsApi.create(landForm);
+      if (editingLandId) {
+        await landsApi.update(editingLandId, landForm);
+        setEditingLandId(null);
+      } else {
+        await landsApi.create(landForm);
+      }
       setLandForm(BLANK_LAND);
       setRightTab('lands');
       loadAll(query, status);
     } catch (err) {
-      setError(apiErrorMessage(err, 'Could not create the land record.'));
+      setError(apiErrorMessage(err, 'Could not save the land record.'));
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleDeleteLand(land) {
+    if (!window.confirm(`Delete land "${land.land_name}"?`)) return;
+    try {
+      await landsApi.delete(land.id);
+      if (editingLandId === land.id) {
+        setEditingLandId(null);
+        setLandForm(BLANK_LAND);
+      }
+      loadAll(query, status);
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Could not delete land.'));
     }
   }
 
@@ -168,13 +208,14 @@ export default function LandsPage() {
     }
   }
 
-  async function handleCloseLand(land) {
+  async function handleToggleLandStatus(land) {
     setError(null);
     try {
-      await landsApi.setStatus(land.id, 'closed');
+      const nextStatus = land.status === 'closed' ? 'available' : 'closed';
+      await landsApi.setStatus(land.id, nextStatus);
       loadAll(query, status);
     } catch (err) {
-      setError(apiErrorMessage(err, 'Could not close land.'));
+      setError(apiErrorMessage(err, 'Could not update land status.'));
     }
   }
 
@@ -370,6 +411,17 @@ export default function LandsPage() {
                 placeholder="Search land, place, owner, buyer…"
                 className="w-52 rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
               />
+              {rightTab === 'buyers' && (
+                <select
+                  value={buyerStateFilter}
+                  onChange={(e) => { setBuyerStateFilter(e.target.value); setPage(1); }}
+                  className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                >
+                  <option value="all">All States</option>
+                  <option value="waiting">Waiting Match</option>
+                  <option value="assigned">Assigned</option>
+                </select>
+              )}
               {rightTab === 'lands' && (
                 <select
                   value={status}
@@ -427,25 +479,47 @@ export default function LandsPage() {
                         </td>
                         <td className="px-3 py-2.5">
                           <div className="flex items-center justify-end gap-1">
-                            {isOpen && (
+                            {l.status !== 'sold' && (
                               <button
                                 type="button"
-                                onClick={() => handleCloseLand(l)}
-                                title="Close Land (Purchased elsewhere)"
-                                aria-label="Close Land"
-                                className="rounded-lg border border-slate-200 p-1.5 text-rose-600 hover:bg-rose-50"
+                                onClick={() => startEditLand(l)}
+                                title="Edit Land"
+                                aria-label="Edit Land"
+                                className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
+                              >
+                                <EditIcon className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            {l.status !== 'sold' && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleLandStatus(l)}
+                                title={l.status === 'closed' ? 'Activate Land' : 'Deactivate / Close Land'}
+                                aria-label="Toggle Land Status"
+                                className={`rounded-lg border border-slate-200 p-1.5 ${l.status === 'closed' ? 'text-emerald-600 hover:bg-emerald-50' : 'text-amber-600 hover:bg-amber-50'}`}
                               >
                                 <PowerIcon className="h-3.5 w-3.5" />
                               </button>
                             )}
                             <Link
                               to={`/lands/${l.id}`}
-                              title="Manage Land"
-                              aria-label="Manage Land"
+                              title="View / Manage Land"
+                              aria-label="View Land"
                               className="inline-flex rounded-lg border border-slate-200 p-1.5 text-indigo-600 hover:bg-indigo-50"
                             >
                               <EyeIcon className="h-3.5 w-3.5" />
                             </Link>
+                            {l.status !== 'sold' && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteLand(l)}
+                                title="Delete Land"
+                                aria-label="Delete Land"
+                                className="rounded-lg border border-slate-200 p-1.5 text-rose-600 hover:bg-rose-50"
+                              >
+                                <TrashIcon className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>

@@ -5,12 +5,15 @@ import { CashIcon, EditIcon, PlusIcon, PowerIcon, TrashIcon } from '../component
 import Pagination, { usePagination } from '../components/Pagination';
 import { customersApi } from '../api/customersApi';
 import { apiErrorMessage } from '../api/client';
+import { useT } from '../support/i18n';
 
 const BLANK = { name: '', mobile: '', alternate_mobile: '', address: '', city: '', notes: '' };
 
 export default function CustomersPage() {
+  const t = useT();
   const [customers, setCustomers] = useState([]);
   const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'active' | 'inactive'
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState(null); // null = new mode
   const [form, setForm] = useState(BLANK);
@@ -32,7 +35,10 @@ export default function CustomersPage() {
     load(undefined);
   }, []);
 
-  const paged = usePagination(customers, page, pageSize);
+  const filteredCustomers = customers.filter(
+    (c) => statusFilter === 'all' || c.status === statusFilter,
+  );
+  const paged = usePagination(filteredCustomers, page, pageSize);
 
   function handleSearch(e) {
     e.preventDefault();
@@ -108,7 +114,7 @@ export default function CustomersPage() {
           <div>
             <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
               <h1 className="text-sm font-bold text-slate-900">
-                {editingId ? 'Edit Customer' : 'Add Customer'}
+                {editingId ? t('editCustomer') : t('addCustomer')}
               </h1>
               {editingId && (
                 <button
@@ -170,17 +176,26 @@ export default function CustomersPage() {
 
         {/* RIGHT: Search + Table-only Scroll + Pagination */}
         <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-card">
-          <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 shrink-0">
-            <h2 className="text-sm font-bold text-slate-900">Customers ({customers.length})</h2>
-            <form onSubmit={handleSearch} className="flex w-full max-w-sm gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 shrink-0">
+            <h2 className="text-sm font-bold text-slate-900">{t('customers')} ({filteredCustomers.length})</h2>
+            <form onSubmit={handleSearch} className="flex w-full max-w-md gap-2">
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search name, mobile, or code…"
                 className="flex-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
               />
+              <select
+                value={statusFilter}
+                onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
+                className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+              >
+                <option value="all">{t('allStatuses')}</option>
+                <option value="active">{t('active')}</option>
+                <option value="inactive">{t('inactive')}</option>
+              </select>
               <button type="submit" className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700">
-                Search
+                {t('search')}
               </button>
             </form>
           </div>

@@ -263,6 +263,7 @@ $router->post('/api/lands', fn () => $landController->create($input, $authorizat
 $router->get('/api/lands/{id}', fn (array $p) => $landController->show($p, $authorizationHeader));
 $router->post('/api/lands/{id}', fn (array $p) => $landController->update($input, $p, $authorizationHeader));
 $router->post('/api/lands/{id}/status', fn (array $p) => $landController->setStatus($input, $p, $authorizationHeader));
+$router->post('/api/lands/{id}/delete', fn (array $p) => $landController->delete($p, $authorizationHeader));
 $router->get('/api/lands/{id}/rate-offers', fn (array $p) => $landController->listRateOffers($p, $authorizationHeader));
 $router->post('/api/lands/{id}/rate-offers', fn (array $p) => $landController->addRateOffer($input, $p, $authorizationHeader));
 

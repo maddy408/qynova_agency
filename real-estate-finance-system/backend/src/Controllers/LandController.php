@@ -87,6 +87,16 @@ final class LandController
         return ['status' => 200, 'body' => ['land' => $land]];
     }
 
+    public function delete(array $params, ?string $authorizationHeader): array
+    {
+        $claims = AuthMiddleware::authenticate($this->auth, $authorizationHeader);
+        PermissionMiddleware::require($this->auth, $claims, 'lands.manage');
+
+        $this->lands->delete($params['id']);
+
+        return ['status' => 200, 'body' => ['deleted' => true]];
+    }
+
     public function listRateOffers(array $params, ?string $authorizationHeader): array
     {
         $claims = AuthMiddleware::authenticate($this->auth, $authorizationHeader);

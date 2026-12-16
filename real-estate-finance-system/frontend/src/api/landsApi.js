@@ -6,6 +6,7 @@ export const landsApi = {
   create: (payload) => apiClient.post('/lands', payload).then((r) => r.data.land),
   update: (id, payload) => apiClient.post(`/lands/${id}`, payload).then((r) => r.data.land),
   setStatus: (id, status) => apiClient.post(`/lands/${id}/status`, { status }).then((r) => r.data.land),
+  delete: (id) => apiClient.post(`/lands/${id}/delete`).then((r) => r.data),
 
   listRateOffers: (id) => apiClient.get(`/lands/${id}/rate-offers`).then((r) => r.data),
   addRateOffer: (id, payload) => apiClient.post(`/lands/${id}/rate-offers`, payload).then((r) => r.data),
