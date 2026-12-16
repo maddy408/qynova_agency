@@ -126,8 +126,8 @@ export default function CustomersPage() {
             <form id="customer-form" onSubmit={handleSubmit} className="mt-3 space-y-2.5 text-xs">
               <Field label="Name *" value={form.name} onChange={(v) => setForm((f) => ({ ...f, name: v }))} required />
               <div className="grid grid-cols-2 gap-2.5">
-                <Field label="Mobile (10 digits)" type="tel" pattern="[0-9]{10}" maxLength={10} title="Enter 10-digit mobile number" value={form.mobile} onChange={(v) => setForm((f) => ({ ...f, mobile: v.replace(/\D/g, '').slice(0, 10) }))} />
-                <Field label="Alt. Mobile" type="tel" pattern="[0-9]{10}" maxLength={10} title="Enter 10-digit mobile number" value={form.alternate_mobile} onChange={(v) => setForm((f) => ({ ...f, alternate_mobile: v.replace(/\D/g, '').slice(0, 10) }))} />
+                <Field label="Mobile (10 digits)" type="tel" pattern="[6-9][0-9]{9}" maxLength={10} title="Enter valid 10-digit mobile starting with 6, 7, 8, or 9" value={form.mobile} onChange={(v) => setForm((f) => ({ ...f, mobile: v.replace(/\D/g, '').slice(0, 10) }))} />
+                <Field label="Alt. Mobile" type="tel" pattern="[6-9][0-9]{9}" maxLength={10} title="Enter valid 10-digit mobile starting with 6, 7, 8, or 9" value={form.alternate_mobile} onChange={(v) => setForm((f) => ({ ...f, alternate_mobile: v.replace(/\D/g, '').slice(0, 10) }))} />
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <Field label="City" value={form.city} onChange={(v) => setForm((f) => ({ ...f, city: v }))} />

@@ -81,6 +81,9 @@ final class CustomerService
     public function delete(string $id): void
     {
         $this->findByIdOrFail($id);
+        if ($this->customers->hasLoans($id)) {
+            throw new BusinessException('Cannot delete customer with existing loan records.', 409);
+        }
         $this->customers->softDelete($id, gmdate('Y-m-d\TH:i:s\Z'));
     }
 
@@ -112,8 +115,8 @@ final class CustomerService
         if ($mobile === null) {
             return;
         }
-        if (!preg_match('/^\d{10}$/', $mobile)) {
-            throw new BusinessException('Mobile number must be a valid 10-digit number.', 422);
+        if (!preg_match('/^[6-9]\d{9}$/', $mobile)) {
+            throw new BusinessException('Mobile number must be a valid 10-digit number starting with 6, 7, 8, or 9.', 422);
         }
         if ($this->customers->findByMobile($mobile, $excludeId) !== null) {
             throw new BusinessException("A customer with mobile number \"{$mobile}\" already exists.", 409);

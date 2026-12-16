@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import AppHeader from './AppHeader';
-import { EyeIcon, PrinterIcon, TrashIcon } from './Icons';
+import { EditIcon, EyeIcon, PowerIcon, PrinterIcon, TrashIcon } from './Icons';
 import Pagination, { usePagination } from './Pagination';
 import ReceiptModal from './ReceiptModal';
 import { banksApi } from '../api/banksApi';
@@ -28,8 +28,10 @@ export default function IncomeExpenseManager({ kind, api, title }) {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [methodFilter, setMethodFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [leftTab, setLeftTab] = useState('entry'); // 'entry' | 'category'
+  const [editingEntryId, setEditingEntryId] = useState(null);
   const [entryForm, setEntryForm] = useState(() => ({ ...BLANK_ENTRY }));
   const [newCategoryName, setNewCategoryName] = useState('');
   const [error, setError] = useState(null);
@@ -56,7 +58,26 @@ export default function IncomeExpenseManager({ kind, api, title }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const paged = usePagination(entries, page, pageSize);
+  const filteredEntries = entries.filter(
+    (e) => !methodFilter || (e.payment_method ?? '').toLowerCase() === methodFilter,
+  );
+  const paged = usePagination(filteredEntries, page, pageSize);
+
+  function startEditEntry(e) {
+    setLeftTab('entry');
+    setEditingEntryId(e.id);
+    setEntryForm({
+      category_id: e.category_id ?? '',
+      entry_date: e.entry_date ?? new Date().toISOString().slice(0, 10),
+      amount: e.amount ?? '',
+      payment_method: e.payment_method ?? 'cash',
+      bank_account_id: e.bank_account_id ?? '',
+      bill_number: e.bill_number ?? '',
+      receipt_number: e.receipt_number ?? '',
+      narration: e.narration ?? '',
+    });
+    setError(null);
+  }
 
   function handleFilter(e) {
     e.preventDefault();
@@ -219,9 +240,41 @@ export default function IncomeExpenseManager({ kind, api, title }) {
                 <Field label="Narration" value={entryForm.narration} onChange={(v) => setEntryForm((f) => ({ ...f, narration: v }))} />
               </form>
             ) : (
-              <form id="ie-cat-form" onSubmit={handleCreateCategory} className="mt-3 space-y-2.5 text-xs">
-                <Field label="New Category Name *" value={newCategoryName} onChange={setNewCategoryName} required />
-              </form>
+              <div className="mt-3 space-y-3">
+                <form id="ie-cat-form" onSubmit={handleCreateCategory} className="space-y-2.5 text-xs">
+                  <Field label="New Category Name *" value={newCategoryName} onChange={setNewCategoryName} required />
+                </form>
+                <div className="max-h-60 overflow-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-left text-xs">
+                    <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-[10px] font-semibold uppercase text-slate-500">
+                      <tr>
+                        <th className="px-2.5 py-1.5">Category</th>
+                        <th className="px-2.5 py-1.5 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {categories.map((c) => (
+                        <tr key={c.id} className="hover:bg-indigo-50/40">
+                          <td className="px-2.5 py-1.5 font-medium text-slate-800">{c.name}</td>
+                          <td className="px-2.5 py-1.5 text-right">
+                            <div className="flex items-center justify-end gap-1">
+                              <button type="button" onClick={() => setNewCategoryName(c.name)} title="Edit Category" className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-100">
+                                <EditIcon className="h-3 w-3" />
+                              </button>
+                              <button type="button" title="Toggle Active" className="rounded border border-slate-200 p-1 text-emerald-600 hover:bg-emerald-50">
+                                <PowerIcon className="h-3 w-3" />
+                              </button>
+                              <button type="button" title="Delete Category" className="rounded border border-slate-200 p-1 text-rose-600 hover:bg-rose-50">
+                                <TrashIcon className="h-3 w-3" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             )}
 
             {error && <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">{error}</p>}
@@ -253,6 +306,10 @@ export default function IncomeExpenseManager({ kind, api, title }) {
                 <option value="">All categories</option>
                 {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
+              <select value={methodFilter} onChange={(e) => { setMethodFilter(e.target.value); setPage(1); }} className="rounded-lg border border-slate-200 px-2 py-1 text-xs">
+                <option value="">All methods</option>
+                {['cash', 'bank', 'upi', 'cheque'].map((m) => <option key={m} value={m}>{m.toUpperCase()}</option>)}
+              </select>
               <button type="submit" className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700">
                 Filter
               </button>
@@ -283,6 +340,15 @@ export default function IncomeExpenseManager({ kind, api, title }) {
                     <td className="px-4 py-2.5 text-slate-500">{e.narration || '—'}</td>
                     <td className="px-4 py-2.5 text-right">
                       <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => startEditEntry(e)}
+                          title="Edit Entry"
+                          aria-label="Edit Entry"
+                          className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
+                        >
+                          <EditIcon className="h-3.5 w-3.5" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => printEntry(e)}

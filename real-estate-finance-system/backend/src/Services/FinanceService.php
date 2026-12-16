@@ -262,6 +262,8 @@ final class FinanceService
         }
 
         $this->finance->update($id, [
+            'principal_amount' => isset($GLOBALS['_fin_update_principal']) ? Money::toMinorUnits((string) $GLOBALS['_fin_update_principal']) : null,
+            'profit_amount' => isset($GLOBALS['_fin_update_profit']) ? Money::toMinorUnits((string) $GLOBALS['_fin_update_profit']) : null,
             'due_date' => $dueDate,
             'patta_number' => $pattaNumber,
             'survey_number' => $surveyNumber,

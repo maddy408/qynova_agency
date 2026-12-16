@@ -70,7 +70,7 @@ final class IncomeController
     public function delete(array $params, ?string $authorizationHeader): array
     {
         $claims = AuthMiddleware::authenticate($this->auth, $authorizationHeader);
-        PermissionMiddleware::require($this->auth, $claims, 'income.manage');
+        PermissionMiddleware::require($this->auth, $claims, 'income_expense.manage');
 
         $this->income->delete($params['id']);
 

@@ -8,6 +8,9 @@ export const useAppStore = create(
     (set) => ({
       mode: 'offline', // 'offline' | 'online'
       apiBaseUrl: DEFAULT_OFFLINE_API_BASE_URL,
+      language: 'en', // 'en' | 'ta'
+
+      setLanguage: (language) => set({ language }),
 
       setMode: (mode, apiBaseUrl) =>
         set({

@@ -13,6 +13,7 @@ function money(v) {
 export default function CashPage() {
   const [status, setStatus] = useState(null);
   const [mode, setMode] = useState('receipt');
+  const [typeFilter, setTypeFilter] = useState('all'); // 'all' | 'receipt' | 'payment'
   const [amount, setAmount] = useState('');
   const [narration, setNarration] = useState('');
   const [error, setError] = useState(null);
@@ -27,7 +28,10 @@ export default function CashPage() {
 
   useEffect(load, []);
 
-  const paged = usePagination(status?.transactions ?? [], page, pageSize);
+  const filteredTransactions = (status?.transactions ?? []).filter(
+    (t) => typeFilter === 'all' || t.transaction_type === typeFilter,
+  );
+  const paged = usePagination(filteredTransactions, page, pageSize);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -158,6 +162,15 @@ export default function CashPage() {
         <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-card">
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 shrink-0">
             <h1 className="text-sm font-bold text-slate-900">Cash Transactions ({paged.total})</h1>
+            <select
+              value={typeFilter}
+              onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}
+              className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs"
+            >
+              <option value="all">All Types</option>
+              <option value="receipt">Receipts Only</option>
+              <option value="payment">Payments Only</option>
+            </select>
           </div>
 
           <div className="flex-1 overflow-auto">

@@ -60,9 +60,9 @@ export default function DashboardScreen() {
   const netIncomeExpense = Number(summary?.total_income || 0) - Number(summary?.total_expense || 0);
 
   return (
-    <div className="min-h-screen bg-[#f4f6fb]">
+    <div className="flex h-screen flex-col overflow-hidden bg-[#f4f6fb]">
       <AppHeader />
-      <main className="w-full space-y-5 px-4 py-5 sm:px-6">
+      <main className="flex-1 overflow-y-auto w-full space-y-4 px-4 py-4 sm:px-6">
         {/* Executive Hero Banner */}
         <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-6 py-5 text-white shadow-lg">
           <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">

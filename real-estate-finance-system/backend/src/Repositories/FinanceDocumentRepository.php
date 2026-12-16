@@ -47,12 +47,17 @@ final class FinanceDocumentRepository
     public function update(string $id, array $fields, string $updatedAt): void
     {
         $stmt = $this->pdo->prepare(
-            'UPDATE finance_documents SET due_date = :due_date, patta_number = :patta_number, survey_number = :survey_number,
+            'UPDATE finance_documents SET principal_amount = COALESCE(:principal_amount, principal_amount),
+                profit_amount = COALESCE(:profit_amount, profit_amount),
+                due_date = :due_date, patta_number = :patta_number, survey_number = :survey_number,
                 gold_item_description = :gold_item_description, gold_weight_hundredths = :gold_weight_hundredths, gold_purity = :gold_purity,
                 narration = :narration, remarks = :remarks, updated_at = :updated_at
              WHERE id = :id'
         );
-        $stmt->execute($fields + ['id' => $id, 'updated_at' => $updatedAt]);
+        $stmt->execute([
+            'principal_amount' => null,
+            'profit_amount' => null,
+        ] + $fields + ['id' => $id, 'updated_at' => $updatedAt]);
     }
 
     /**
@@ -106,6 +111,10 @@ final class FinanceDocumentRepository
     {
         $this->pdo->prepare('UPDATE finance_documents SET deleted_at = :deleted_at, updated_at = :deleted_at WHERE id = :id')
             ->execute(['deleted_at' => $deletedAt, 'id' => $id]);
+        $this->pdo->prepare('UPDATE collections SET deleted_at = :deleted_at WHERE finance_document_id = :id')
+            ->execute(['deleted_at' => $deletedAt, 'id' => $id]);
+        $this->pdo->prepare("DELETE FROM ledger_entries WHERE reference_id = :id AND reference_type IN ('finance_document', 'collection')")
+            ->execute(['id' => $id]);
     }
 
     public function nextDocumentNumber(): string

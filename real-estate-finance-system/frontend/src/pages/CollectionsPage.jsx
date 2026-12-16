@@ -20,15 +20,21 @@ function computeDailyDue(doc) {
 
   if (outstanding <= 0) return 0;
 
+  let totalDays = 30;
   if (doc.start_date && doc.due_date) {
     const start = new Date(doc.start_date);
     const due = new Date(doc.due_date);
-    const totalDays = Math.max(1, Math.round((due - start) / 86400000));
-    return totalPayable / totalDays;
+    totalDays = Math.max(1, Math.round((due - start) / 86400000));
   }
 
-  // Fallback: 30-day cycle estimate when no due_date is set
-  return totalPayable / 30;
+  if (doc.profit_type === 'daily') {
+    return (principal / totalDays) + profit;
+  }
+  if (doc.profit_type === 'monthly') {
+    return (principal / totalDays) + (profit / 30);
+  }
+
+  return totalPayable / totalDays;
 }
 
 const TODAY = new Date().toISOString().slice(0, 10);

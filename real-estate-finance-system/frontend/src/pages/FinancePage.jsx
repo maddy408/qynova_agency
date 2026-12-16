@@ -39,6 +39,7 @@ export default function FinancePage() {
   const [banks, setBanks] = useState([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(BLANK);
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -79,6 +80,38 @@ export default function FinancePage() {
     load(query || undefined);
   }
 
+  function startEdit(doc) {
+    setEditingId(doc.id);
+    setForm({
+      ...BLANK,
+      customer_id: doc.customer_id ?? '',
+      loan_type: doc.loan_type ?? 'document',
+      patta_number: doc.patta_number ?? '',
+      survey_number: doc.survey_number ?? '',
+      gold_item_description: doc.gold_item_description ?? '',
+      gold_weight_grams: doc.gold_weight_grams ?? '',
+      gold_purity: doc.gold_purity ?? '',
+      principal_amount: doc.principal_amount ?? '',
+      profit_amount: doc.profit_amount ?? '0',
+      profit_type: doc.profit_type ?? 'manual',
+      start_date: doc.start_date ?? new Date().toISOString().slice(0, 10),
+      due_date_mode: doc.due_date ? 'custom' : 'none',
+      due_date: doc.due_date ?? '',
+      tenure_days: '',
+      payment_method: doc.payment_method ?? 'cash',
+      bank_account_id: doc.bank_account_id ?? '',
+      narration: doc.narration ?? '',
+      remarks: doc.remarks ?? '',
+    });
+    setError(null);
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setForm((f) => ({ ...BLANK, customer_id: customers[0]?.id || f.customer_id || '' }));
+    setError(null);
+  }
+
   async function handleCreate(e) {
     e.preventDefault();
     setSubmitting(true);
@@ -91,11 +124,16 @@ export default function FinancePage() {
         tenure_days: form.due_date_mode === 'auto' ? form.tenure_days : null,
       };
       delete payload.due_date_mode;
-      await financeApi.create(payload);
+      if (editingId) {
+        await financeApi.update(editingId, payload);
+        setEditingId(null);
+      } else {
+        await financeApi.create(payload);
+      }
       setForm((f) => ({ ...BLANK, customer_id: f.customer_id || customers[0]?.id || '' }));
       load(query || undefined);
     } catch (err) {
-      setError(apiErrorMessage(err, 'Could not create the finance document.'));
+      setError(apiErrorMessage(err, 'Could not save the finance document.'));
     } finally {
       setSubmitting(false);
     }
@@ -119,7 +157,16 @@ export default function FinancePage() {
         {/* LEFT: Compact non-scrolling Finance Form */}
         <section className="flex w-[350px] lg:w-[380px] shrink-0 flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card">
           <div>
-            <h1 className="border-b border-slate-100 pb-2 text-sm font-bold text-slate-900">New Finance Document</h1>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h1 className="text-sm font-bold text-slate-900">
+                {editingId ? 'Edit Finance Document' : 'New Finance Document'}
+              </h1>
+              {editingId && (
+                <button type="button" onClick={cancelEdit} className="text-[11px] font-semibold text-indigo-600 hover:underline">
+                  + New
+                </button>
+              )}
+            </div>
 
             <form id="finance-form" onSubmit={handleCreate} className="mt-2.5 space-y-2 text-xs">
               <div className="grid grid-cols-2 gap-2">
@@ -262,7 +309,7 @@ export default function FinancePage() {
             disabled={submitting}
             className="mt-3 w-full rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50 transition-colors"
           >
-            {submitting ? 'Creating…' : 'Create Finance Document'}
+            {submitting ? 'Saving…' : editingId ? 'Update Finance Document' : 'Create Finance Document'}
           </button>
         </section>
 
@@ -329,14 +376,15 @@ export default function FinancePage() {
                         >
                           <EyeIcon className="h-3.5 w-3.5" />
                         </Link>
-                        <Link
-                          to={`/finance/${d.id}`}
+                        <button
+                          type="button"
+                          onClick={() => startEdit(d)}
                           title="Edit Loan"
                           aria-label="Edit Loan"
                           className="inline-flex rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
                         >
                           <EditIcon className="h-3.5 w-3.5" />
-                        </Link>
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleDelete(d)}
