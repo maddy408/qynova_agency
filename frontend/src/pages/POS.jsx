@@ -1394,7 +1394,7 @@ export function POS() {
               onClick={() => setShowHeldList((v) => !v)}
               className="rounded-full text-xs py-0.5 px-2.5 border-[#CBD5E1]"
             >
-              Held Bills ({heldInvoices.length})
+              Hold Bills ({heldInvoices.length})
             </Button>
             {message && <span className="text-xs font-bold text-success animate-fade-in">{message}</span>}
           </div>
@@ -1437,10 +1437,10 @@ export function POS() {
       {showHeldList && (
         <Card className="p-3 shadow-soft-lg border-[#CBD5E1] bg-white z-40">
           <div className="flex items-center justify-between pb-2 border-b border-border-soft mb-2">
-            <span className="text-xs font-bold text-ink uppercase tracking-wider">Held Bills</span>
+            <span className="text-xs font-bold text-ink uppercase tracking-wider">Hold Bills</span>
             <button onClick={() => setShowHeldList(false)} className="text-ink-muted hover:text-ink text-xs">Close ✕</button>
           </div>
-          {heldInvoices.length === 0 && <p className="text-xs text-ink-muted py-2">No held bills found.</p>}
+          {heldInvoices.length === 0 && <p className="text-xs text-ink-muted py-2">No hold bills found.</p>}
           <div className="max-h-40 overflow-y-auto space-y-1.5">
             {heldInvoices.map((inv) => (
               <div key={inv.id} className="flex items-center justify-between rounded-xl p-2 bg-[#F8FAFC] border border-[#E2E8F0] text-xs">
