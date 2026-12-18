@@ -477,7 +477,7 @@ class InvoiceController
 
         // price_type (Phase 14) is independent of bill_type — it only picks
         // which rate resolveSellingPrice() returns, never whether GST applies.
-        $priceType = $body['price_type'] ?? 'normal';
+        $priceType = strtolower(trim((string) ($body['price_type'] ?? 'normal')));
         if (!in_array($priceType, ['normal', 'retail', 'wholesale'], true)) {
             return [[], [], 'price_type must be normal, retail or wholesale'];
         }
@@ -485,13 +485,18 @@ class InvoiceController
         $customerId = !empty($body['customer_id']) ? (int) $body['customer_id'] : null;
         $invoiceFormat = 'local';
         if ($customerId !== null) {
-            $stmt = $this->pdo->prepare('SELECT is_local_customer FROM customers WHERE id = :id AND branch_id = :branch_id');
+            $stmt = $this->pdo->prepare('SELECT is_local_customer, pricing_type FROM customers WHERE id = :id AND branch_id = :branch_id');
             $stmt->execute(['id' => $customerId, 'branch_id' => $branchId]);
             $customer = $stmt->fetch();
             if (!$customer) {
                 return [[], [], 'Customer not found in this branch'];
             }
             $invoiceFormat = $customer['is_local_customer'] ? 'local' : 'outstation';
+
+            $customerPricingType = strtolower(trim((string) ($customer['pricing_type'] ?? 'normal')));
+            if (in_array($customerPricingType, ['wholesale', 'retail'], true)) {
+                $priceType = $customerPricingType;
+            }
         }
 
         $allowLocal = 1;

@@ -52,6 +52,11 @@ const PAYMENT_METHODS = [
   { key: 'other', label: 'Other' },
 ];
 
+function normalizePricingType(rawType) {
+  const t = String(rawType || '').trim().toLowerCase();
+  return t === 'retail' || t === 'wholesale' || t === 'normal' ? t : 'normal';
+}
+
 function newLine(item, priceType = 'normal') {
   return {
     key: `${item.id}-${Date.now()}-${Math.random()}`,
@@ -231,12 +236,21 @@ export function POS() {
     }
   }, [selectedCustomer]);
 
-  // Selecting a customer auto-applies their configured pricing type
+  // Selecting a customer auto-applies their configured pricing type and updates cart rates
+  const prevCustomerIdRef = useRef('');
   useEffect(() => {
-    if (selectedCustomer?.pricing_type) {
-      setPriceType(selectedCustomer.pricing_type);
+    if (heldId) {
+      prevCustomerIdRef.current = String(customerId || '');
+      return;
     }
-  }, [selectedCustomer]);
+    if (selectedCustomer) {
+      const nextType = normalizePricingType(selectedCustomer.pricing_type);
+      changePriceType(nextType);
+    } else if (prevCustomerIdRef.current && !customerId) {
+      changePriceType('normal');
+    }
+    prevCustomerIdRef.current = String(customerId || '');
+  }, [selectedCustomer, customerId, heldId]);
 
   const isLocalBilling = billingFormat === 'local';
   const allowLocalFree = freeQtyQuery.data ? Number(freeQtyQuery.data.allow_local_free_qty) === 1 : true;
@@ -498,6 +512,7 @@ export function POS() {
       setIsQuickSale(false);
       setShowCustomerDropdown(false);
       setShowPaymentModal(false);
+      changePriceType('normal');
       return;
     }
     setCustomerId(String(customer.id));
@@ -505,6 +520,7 @@ export function POS() {
     setIsQuickSale(false);
     setShowCustomerDropdown(false);
     setShowPaymentModal(false);
+    changePriceType(normalizePricingType(customer.pricing_type));
     // Shift focus to newly added product's qty if cart has items, otherwise to product search
     setTimeout(() => {
       if (cart.length > 0) {
@@ -1092,6 +1108,7 @@ export function POS() {
     setHeldId(null);
     setBillDiscount('');
     setBillDiscountMode('amount');
+    setPriceType('normal');
     setPayments([{ payment_method: 'credit', amount: 0, reference_no: '' }]);
     setSplitMode(false);
     setShowPaymentModal(false);
@@ -1604,6 +1621,7 @@ export function POS() {
                   setCustomerId('');
                   setCustomerSearch('');
                   setShowCustomerDropdown(true);
+                  changePriceType('normal');
                   customerSearchInputRef.current?.focus();
                 }}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#0B1B45]"
