@@ -42,8 +42,19 @@ function GstFilingPanel({ invoice, canManage }) {
   const [vehicleType, setVehicleType] = useState(invoice.vehicle_type || 'R');
   const [transportDocNo, setTransportDocNo] = useState(invoice.transport_doc_no || '');
   const [transportDocDate, setTransportDocDate] = useState(invoice.transport_doc_date || '');
+  const [vehicleError, setVehicleError] = useState('');
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState('');
+
+  const customersQuery = useQuery({
+    queryKey: ['customers'],
+    queryFn: customersApi.list,
+    enabled: !!invoice.customer_id,
+  });
+  const invoiceCustomer = useMemo(
+    () => (customersQuery.data || []).find((c) => String(c.id) === String(invoice.customer_id)),
+    [customersQuery.data, invoice.customer_id]
+  );
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['invoice', invoice.id] });
 
@@ -75,6 +86,42 @@ function GstFilingPanel({ invoice, canManage }) {
     setTransportOpen(false);
   });
 
+  const handleGenerateEInvoice = () => {
+    const custPincode = String(invoiceCustomer?.pincode ?? invoice.customer_pincode ?? '').trim();
+    if (!invoice.customer_id || (customersQuery.isSuccess && !/^\d{6}$/.test(custPincode))) {
+      setActionError('Customer Pincode is required for E-Invoice generation. Please update the customer details.');
+      return;
+    }
+    runAction('einvoice', () => invoicesApi.generateEInvoice(invoice.id));
+  };
+
+  const handleGenerateEWayBill = () => {
+    const trimmedVehicle = (vehicleNo || '').trim();
+    const savedVehicle = (invoice.vehicle_no || '').trim();
+    const effectiveVehicle = trimmedVehicle || savedVehicle;
+    if (!effectiveVehicle) {
+      setTransportOpen(true);
+      setVehicleError('Vehicle Number is required for E-Way Bill generation.');
+      return;
+    }
+    setVehicleError('');
+    runAction('eway', async () => {
+      if (trimmedVehicle && trimmedVehicle !== savedVehicle) {
+        await invoicesApi.updateTransport(invoice.id, {
+          transporter_name: transporterName || null,
+          transporter_gstin: transporterGstin || null,
+          transport_distance_km: distance ? Number(distance) : null,
+          vehicle_no: trimmedVehicle,
+          transport_mode: transportMode || null,
+          vehicle_type: vehicleType || null,
+          transport_doc_no: transportDocNo || null,
+          transport_doc_date: transportDocDate || null,
+        });
+      }
+      await invoicesApi.generateEWayBill(invoice.id);
+    });
+  };
+
   return (
     <div className="mb-4 rounded-2xl border border-[#D5E3F7] bg-[#F8FAFD] p-4 text-xs">
       <div className="mb-3 flex items-center justify-between">
@@ -96,7 +143,7 @@ function GstFilingPanel({ invoice, canManage }) {
               {busy === 'einvoice_cancel' ? 'Cancelling…' : 'Mark Cancelled'}
             </Button>
           ) : (
-            <Button size="sm" disabled={busy === 'einvoice'} onClick={() => runAction('einvoice', () => invoicesApi.generateEInvoice(invoice.id))} className="bg-gradient-to-r from-[#0B1B45] to-[#2449C6] text-white shadow-xs">
+            <Button size="sm" disabled={busy === 'einvoice'} onClick={handleGenerateEInvoice} className="bg-gradient-to-r from-[#0B1B45] to-[#2449C6] text-white shadow-xs">
               {busy === 'einvoice' ? 'Generating…' : 'Generate E-Invoice'}
             </Button>
           )
@@ -121,7 +168,7 @@ function GstFilingPanel({ invoice, canManage }) {
                 {busy === 'eway_cancel' ? 'Cancelling…' : 'Mark Cancelled'}
               </Button>
             ) : (
-              <Button size="sm" disabled={busy === 'eway'} onClick={() => runAction('eway', () => invoicesApi.generateEWayBill(invoice.id))} className="bg-gradient-to-r from-[#0B1B45] to-[#2449C6] text-white shadow-xs">
+              <Button size="sm" disabled={busy === 'eway' || busy === 'transport'} onClick={handleGenerateEWayBill} className="bg-gradient-to-r from-[#0B1B45] to-[#2449C6] text-white shadow-xs">
                 {busy === 'eway' ? 'Generating…' : 'Generate E-Way Bill'}
               </Button>
             )}
@@ -142,7 +189,29 @@ function GstFilingPanel({ invoice, canManage }) {
           <input className="w-full rounded-xl border border-[#D5E3F7] bg-[#F8FAFD] px-3 py-2 text-xs font-medium text-slate-800 transition focus:border-[#2449C6] focus:bg-white focus:outline-none" placeholder="Transporter name" value={transporterName} onChange={(e) => setTransporterName(e.target.value)} />
           <input className="w-full rounded-xl border border-[#D5E3F7] bg-[#F8FAFD] px-3 py-2 text-xs font-medium text-slate-800 transition focus:border-[#2449C6] focus:bg-white focus:outline-none" placeholder="Transporter GSTIN / ID" value={transporterGstin} onChange={(e) => setTransporterGstin(e.target.value)} />
           <input className="w-full rounded-xl border border-[#D5E3F7] bg-[#F8FAFD] px-3 py-2 text-xs font-medium text-slate-800 transition focus:border-[#2449C6] focus:bg-white focus:outline-none" type="number" placeholder="Distance (km)" value={distance} onChange={(e) => setDistance(e.target.value)} />
-          <input className="w-full rounded-xl border border-[#D5E3F7] bg-[#F8FAFD] px-3 py-2 text-xs font-medium text-slate-800 transition focus:border-[#2449C6] focus:bg-white focus:outline-none" placeholder="Vehicle No" value={vehicleNo} onChange={(e) => setVehicleNo(e.target.value)} />
+          <div>
+            <label htmlFor="ewb-vehicle-no" className="mb-1 block text-[11px] font-bold text-[#0B1B45]">
+              Vehicle Number <span className="text-rose-600">*</span>
+            </label>
+            <input
+              id="ewb-vehicle-no"
+              className={`w-full rounded-xl border px-3 py-2 text-xs font-medium text-slate-800 transition focus:bg-white focus:outline-none ${
+                vehicleError
+                  ? 'border-rose-500 bg-rose-50 focus:border-rose-500'
+                  : 'border-[#D5E3F7] bg-[#F8FAFD] focus:border-[#2449C6]'
+              }`}
+              placeholder="Vehicle Number (e.g. TN01AB1234)"
+              value={vehicleNo}
+              onChange={(e) => {
+                const val = e.target.value.toUpperCase();
+                setVehicleNo(val);
+                if (val.trim() && vehicleError) setVehicleError('');
+              }}
+            />
+            {vehicleError && (
+              <p className="mt-1 text-[11px] font-semibold text-rose-600">{vehicleError}</p>
+            )}
+          </div>
           <select className="w-full rounded-xl border border-[#D5E3F7] bg-[#F8FAFD] px-3 py-2 text-xs font-medium text-slate-800 focus:border-[#2449C6] focus:bg-white focus:outline-none" value={transportMode} onChange={(e) => setTransportMode(e.target.value)}>
             <option value="">Transport mode…</option>
             <option value="1">Road</option>
@@ -177,6 +246,42 @@ function ViewModal({ id, onClose }) {
   const canManageGst = usePermission('pos.manage_gst_filing');
   const { data } = useQuery({ queryKey: ['invoice', id], queryFn: () => invoicesApi.get(id) });
   if (!data) return null;
+  const handleGenerateEInvoice = () => {
+    const custPincode = String(invoiceCustomer?.pincode ?? invoice.customer_pincode ?? '').trim();
+    if (!invoice.customer_id || (customersQuery.isSuccess && !/^\d{6}$/.test(custPincode))) {
+      setActionError('Customer Pincode is required for E-Invoice generation. Please update the customer details.');
+      return;
+    }
+    runAction('einvoice', () => invoicesApi.generateEInvoice(invoice.id));
+  };
+
+  const handleGenerateEWayBill = () => {
+    const trimmedVehicle = (vehicleNo || '').trim();
+    const savedVehicle = (invoice.vehicle_no || '').trim();
+    const effectiveVehicle = trimmedVehicle || savedVehicle;
+    if (!effectiveVehicle) {
+      setTransportOpen(true);
+      setVehicleError('Vehicle Number is required for E-Way Bill generation.');
+      return;
+    }
+    setVehicleError('');
+    runAction('eway', async () => {
+      if (trimmedVehicle && trimmedVehicle !== savedVehicle) {
+        await invoicesApi.updateTransport(invoice.id, {
+          transporter_name: transporterName || null,
+          transporter_gstin: transporterGstin || null,
+          transport_distance_km: distance ? Number(distance) : null,
+          vehicle_no: trimmedVehicle,
+          transport_mode: transportMode || null,
+          vehicle_type: vehicleType || null,
+          transport_doc_no: transportDocNo || null,
+          transport_doc_date: transportDocDate || null,
+        });
+      }
+      await invoicesApi.generateEWayBill(invoice.id);
+    });
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
       <div className="max-h-[85vh] w-[640px] overflow-auto rounded-3xl border border-[#D5E3F7] bg-white p-6 shadow-2xl">
@@ -248,6 +353,42 @@ function ViewModal({ id, onClose }) {
 
 function CancelModal({ invoice, onClose, onConfirm, error }) {
   const [reason, setReason] = useState('');
+  const handleGenerateEInvoice = () => {
+    const custPincode = String(invoiceCustomer?.pincode ?? invoice.customer_pincode ?? '').trim();
+    if (!invoice.customer_id || (customersQuery.isSuccess && !/^\d{6}$/.test(custPincode))) {
+      setActionError('Customer Pincode is required for E-Invoice generation. Please update the customer details.');
+      return;
+    }
+    runAction('einvoice', () => invoicesApi.generateEInvoice(invoice.id));
+  };
+
+  const handleGenerateEWayBill = () => {
+    const trimmedVehicle = (vehicleNo || '').trim();
+    const savedVehicle = (invoice.vehicle_no || '').trim();
+    const effectiveVehicle = trimmedVehicle || savedVehicle;
+    if (!effectiveVehicle) {
+      setTransportOpen(true);
+      setVehicleError('Vehicle Number is required for E-Way Bill generation.');
+      return;
+    }
+    setVehicleError('');
+    runAction('eway', async () => {
+      if (trimmedVehicle && trimmedVehicle !== savedVehicle) {
+        await invoicesApi.updateTransport(invoice.id, {
+          transporter_name: transporterName || null,
+          transporter_gstin: transporterGstin || null,
+          transport_distance_km: distance ? Number(distance) : null,
+          vehicle_no: trimmedVehicle,
+          transport_mode: transportMode || null,
+          vehicle_type: vehicleType || null,
+          transport_doc_no: transportDocNo || null,
+          transport_doc_date: transportDocDate || null,
+        });
+      }
+      await invoicesApi.generateEWayBill(invoice.id);
+    });
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
       <div className="w-[440px] rounded-3xl border border-[#D5E3F7] bg-white p-6 shadow-2xl">
@@ -274,6 +415,42 @@ function CancelModal({ invoice, onClose, onConfirm, error }) {
 
 function DeleteModal({ invoice, onClose, onConfirm, error }) {
   const [reason, setReason] = useState('');
+  const handleGenerateEInvoice = () => {
+    const custPincode = String(invoiceCustomer?.pincode ?? invoice.customer_pincode ?? '').trim();
+    if (!invoice.customer_id || (customersQuery.isSuccess && !/^\d{6}$/.test(custPincode))) {
+      setActionError('Customer Pincode is required for E-Invoice generation. Please update the customer details.');
+      return;
+    }
+    runAction('einvoice', () => invoicesApi.generateEInvoice(invoice.id));
+  };
+
+  const handleGenerateEWayBill = () => {
+    const trimmedVehicle = (vehicleNo || '').trim();
+    const savedVehicle = (invoice.vehicle_no || '').trim();
+    const effectiveVehicle = trimmedVehicle || savedVehicle;
+    if (!effectiveVehicle) {
+      setTransportOpen(true);
+      setVehicleError('Vehicle Number is required for E-Way Bill generation.');
+      return;
+    }
+    setVehicleError('');
+    runAction('eway', async () => {
+      if (trimmedVehicle && trimmedVehicle !== savedVehicle) {
+        await invoicesApi.updateTransport(invoice.id, {
+          transporter_name: transporterName || null,
+          transporter_gstin: transporterGstin || null,
+          transport_distance_km: distance ? Number(distance) : null,
+          vehicle_no: trimmedVehicle,
+          transport_mode: transportMode || null,
+          vehicle_type: vehicleType || null,
+          transport_doc_no: transportDocNo || null,
+          transport_doc_date: transportDocDate || null,
+        });
+      }
+      await invoicesApi.generateEWayBill(invoice.id);
+    });
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
       <div className="w-[440px] rounded-3xl border border-[#D5E3F7] bg-white p-6 shadow-2xl">
@@ -407,7 +584,43 @@ function EditModal({ id, onClose }) {
   });
 
   if (!invoice || lines === null) {
-    return (
+    const handleGenerateEInvoice = () => {
+    const custPincode = String(invoiceCustomer?.pincode ?? invoice.customer_pincode ?? '').trim();
+    if (!invoice.customer_id || (customersQuery.isSuccess && !/^\d{6}$/.test(custPincode))) {
+      setActionError('Customer Pincode is required for E-Invoice generation. Please update the customer details.');
+      return;
+    }
+    runAction('einvoice', () => invoicesApi.generateEInvoice(invoice.id));
+  };
+
+  const handleGenerateEWayBill = () => {
+    const trimmedVehicle = (vehicleNo || '').trim();
+    const savedVehicle = (invoice.vehicle_no || '').trim();
+    const effectiveVehicle = trimmedVehicle || savedVehicle;
+    if (!effectiveVehicle) {
+      setTransportOpen(true);
+      setVehicleError('Vehicle Number is required for E-Way Bill generation.');
+      return;
+    }
+    setVehicleError('');
+    runAction('eway', async () => {
+      if (trimmedVehicle && trimmedVehicle !== savedVehicle) {
+        await invoicesApi.updateTransport(invoice.id, {
+          transporter_name: transporterName || null,
+          transporter_gstin: transporterGstin || null,
+          transport_distance_km: distance ? Number(distance) : null,
+          vehicle_no: trimmedVehicle,
+          transport_mode: transportMode || null,
+          vehicle_type: vehicleType || null,
+          transport_doc_no: transportDocNo || null,
+          transport_doc_date: transportDocDate || null,
+        });
+      }
+      await invoicesApi.generateEWayBill(invoice.id);
+    });
+  };
+
+  return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
         <div className="rounded-3xl border border-[#D5E3F7] bg-white p-8 text-sm font-semibold text-slate-500 shadow-2xl">
           Loading invoice…
@@ -415,6 +628,42 @@ function EditModal({ id, onClose }) {
       </div>
     );
   }
+
+  const handleGenerateEInvoice = () => {
+    const custPincode = String(invoiceCustomer?.pincode ?? invoice.customer_pincode ?? '').trim();
+    if (!invoice.customer_id || (customersQuery.isSuccess && !/^\d{6}$/.test(custPincode))) {
+      setActionError('Customer Pincode is required for E-Invoice generation. Please update the customer details.');
+      return;
+    }
+    runAction('einvoice', () => invoicesApi.generateEInvoice(invoice.id));
+  };
+
+  const handleGenerateEWayBill = () => {
+    const trimmedVehicle = (vehicleNo || '').trim();
+    const savedVehicle = (invoice.vehicle_no || '').trim();
+    const effectiveVehicle = trimmedVehicle || savedVehicle;
+    if (!effectiveVehicle) {
+      setTransportOpen(true);
+      setVehicleError('Vehicle Number is required for E-Way Bill generation.');
+      return;
+    }
+    setVehicleError('');
+    runAction('eway', async () => {
+      if (trimmedVehicle && trimmedVehicle !== savedVehicle) {
+        await invoicesApi.updateTransport(invoice.id, {
+          transporter_name: transporterName || null,
+          transporter_gstin: transporterGstin || null,
+          transport_distance_km: distance ? Number(distance) : null,
+          vehicle_no: trimmedVehicle,
+          transport_mode: transportMode || null,
+          vehicle_type: vehicleType || null,
+          transport_doc_no: transportDocNo || null,
+          transport_doc_date: transportDocDate || null,
+        });
+      }
+      await invoicesApi.generateEWayBill(invoice.id);
+    });
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
@@ -610,6 +859,42 @@ export function InvoiceManagement() {
   const invoices = Array.isArray(invoicesQuery.data) ? invoicesQuery.data : (invoicesQuery.data?.data || []);
   const total = Array.isArray(invoicesQuery.data) ? invoicesQuery.data.length : (invoicesQuery.data?.total ?? invoices.length);
   const filtered = invoices;
+
+  const handleGenerateEInvoice = () => {
+    const custPincode = String(invoiceCustomer?.pincode ?? invoice.customer_pincode ?? '').trim();
+    if (!invoice.customer_id || (customersQuery.isSuccess && !/^\d{6}$/.test(custPincode))) {
+      setActionError('Customer Pincode is required for E-Invoice generation. Please update the customer details.');
+      return;
+    }
+    runAction('einvoice', () => invoicesApi.generateEInvoice(invoice.id));
+  };
+
+  const handleGenerateEWayBill = () => {
+    const trimmedVehicle = (vehicleNo || '').trim();
+    const savedVehicle = (invoice.vehicle_no || '').trim();
+    const effectiveVehicle = trimmedVehicle || savedVehicle;
+    if (!effectiveVehicle) {
+      setTransportOpen(true);
+      setVehicleError('Vehicle Number is required for E-Way Bill generation.');
+      return;
+    }
+    setVehicleError('');
+    runAction('eway', async () => {
+      if (trimmedVehicle && trimmedVehicle !== savedVehicle) {
+        await invoicesApi.updateTransport(invoice.id, {
+          transporter_name: transporterName || null,
+          transporter_gstin: transporterGstin || null,
+          transport_distance_km: distance ? Number(distance) : null,
+          vehicle_no: trimmedVehicle,
+          transport_mode: transportMode || null,
+          vehicle_type: vehicleType || null,
+          transport_doc_no: transportDocNo || null,
+          transport_doc_date: transportDocDate || null,
+        });
+      }
+      await invoicesApi.generateEWayBill(invoice.id);
+    });
+  };
 
   return (
     <div className="space-y-6">

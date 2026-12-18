@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   FileJson, Upload, Download, Eye, X, CheckCircle2, ExternalLink,
@@ -7,6 +7,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import { gstApi } from '../api/gst';
 import { invoicesApi } from '../api/invoices';
+import { customersApi } from '../api/parties';
 import { Card } from '../components/Card.jsx';
 import { Badge } from '../components/Badge.jsx';
 import { Button } from '../components/Button.jsx';
@@ -221,6 +222,16 @@ function InvoicePickerTab({ type }) {
     queryKey: ['gst-eligible', type, filters],
     queryFn: () => gstApi.listEligibleInvoices({ date_from: filters.date_from || undefined, date_to: filters.date_to || undefined, invoice_no: filters.invoice_no || undefined }),
   });
+  const customersQuery = useQuery({
+    queryKey: ['customers'],
+    queryFn: customersApi.list,
+    enabled: type === 'einvoice',
+  });
+  const customerPincodeMap = useMemo(() => {
+    const m = new Map();
+    (customersQuery.data || []).forEach((c) => m.set(String(c.id), String(c.pincode || '').trim()));
+    return m;
+  }, [customersQuery.data]);
   const rows = query.data || [];
   const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -348,7 +359,16 @@ function InvoicePickerTab({ type }) {
                         <button
                           type="button"
                           disabled={generateMutation.isPending && generatingId === r.id}
-                          onClick={() => generateMutation.mutate(r.id)}
+                          onClick={() => {
+                            if (type === 'einvoice') {
+                              const rawPin = r.customer_pincode ?? (r.customer_id ? customerPincodeMap.get(String(r.customer_id)) : '');
+                              if (!r.customer_id || (customersQuery.isSuccess && !/^\d{6}$/.test(String(rawPin || '').trim()))) {
+                                setActionError('Customer Pincode is required for E-Invoice generation. Please update the customer details.');
+                                return;
+                              }
+                            }
+                            generateMutation.mutate(r.id);
+                          }}
                           title={type === 'einvoice' ? 'Generate E-Invoice via API' : 'Generate E-Way Bill via API'}
                           className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
                         >

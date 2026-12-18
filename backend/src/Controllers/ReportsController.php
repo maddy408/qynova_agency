@@ -142,6 +142,23 @@ class ReportsController
         $claims = JwtAuthMiddleware::authenticate();
         PermissionMiddleware::require($claims, 'reports.view_all');
         [$from, $to] = $this->dateRange();
+        $params = ['b' => $this->resolveBranchId($claims), 'from' => $from, 'to' => $to];
+        $extra = '';
+        if (!empty($_GET['brand_id'])) {
+            $extra .= ' AND i.brand_id = :brand_id';
+            $params['brand_id'] = (int) $_GET['brand_id'];
+        }
+        if (!empty($_GET['route_id'])) {
+            $extra .= ' AND c.route_id = :route_id';
+            $params['route_id'] = (int) $_GET['route_id'];
+        }
+        if (!empty($_GET['search'])) {
+            $extra .= ' AND (i.item_name LIKE :q OR i.item_code LIKE :q2 OR i.barcode LIKE :q3)';
+            $q = '%' . trim((string) $_GET['search']) . '%';
+            $params['q'] = $q;
+            $params['q2'] = $q;
+            $params['q3'] = $q;
+        }
 
         $stmt = $this->pdo->prepare(
             "SELECT i.item_name AS item_name, i.item_code AS item_code, i.barcode AS barcode,
@@ -151,14 +168,15 @@ class ReportsController
              FROM invoice_items ii
              JOIN invoices inv ON inv.id = ii.invoice_id
              JOIN items i ON i.id = ii.item_id
+             LEFT JOIN customers c ON c.id = inv.customer_id
              LEFT JOIN brands b ON b.id = i.brand_id
              LEFT JOIN categories cat ON cat.id = i.category_id
              LEFT JOIN suppliers s ON s.id = i.supplier_id
-             WHERE inv.branch_id = :b AND inv.status = 'completed' AND inv.invoice_date BETWEEN :from AND :to
+             WHERE inv.branch_id = :b AND inv.status = 'completed' AND inv.invoice_date BETWEEN :from AND :to{$extra}
              GROUP BY ii.item_id, i.item_name, i.item_code, i.barcode, b.name, cat.name, s.name
              ORDER BY net_sales DESC"
         );
-        $stmt->execute(['b' => $this->resolveBranchId($claims), 'from' => $from, 'to' => $to]);
+        $stmt->execute($params);
 
         $this->output($claims, [
             'item_name' => 'Item', 'item_code' => 'SKU', 'barcode' => 'Barcode',
@@ -331,6 +349,22 @@ class ReportsController
         $claims = JwtAuthMiddleware::authenticate();
         PermissionMiddleware::require($claims, 'reports.view_all');
         [$from, $to] = $this->dateRange();
+        $params = ['b' => $this->resolveBranchId($claims), 'from' => $from, 'to' => $to];
+        $extra = '';
+        if (!empty($_GET['brand_id'])) {
+            $extra .= ' AND b.id = :brand_id';
+            $params['brand_id'] = (int) $_GET['brand_id'];
+        }
+        if (!empty($_GET['route_id'])) {
+            $extra .= ' AND c.route_id = :route_id';
+            $params['route_id'] = (int) $_GET['route_id'];
+        }
+        if (!empty($_GET['search'])) {
+            $extra .= ' AND (b.name LIKE :q OR i.item_name LIKE :q2)';
+            $q = '%' . trim((string) $_GET['search']) . '%';
+            $params['q'] = $q;
+            $params['q2'] = $q;
+        }
 
         $stmt = $this->pdo->prepare(
             "SELECT b.name AS brand_name,
@@ -340,11 +374,12 @@ class ReportsController
              JOIN invoices inv ON inv.id = ii.invoice_id
              JOIN items i ON i.id = ii.item_id
              JOIN brands b ON b.id = i.brand_id
-             WHERE inv.branch_id = :b AND inv.status = 'completed' AND inv.invoice_date BETWEEN :from AND :to
+             LEFT JOIN customers c ON c.id = inv.customer_id
+             WHERE inv.branch_id = :b AND inv.status = 'completed' AND inv.invoice_date BETWEEN :from AND :to{$extra}
              GROUP BY b.id, b.name
              ORDER BY net_sales DESC"
         );
-        $stmt->execute(['b' => $this->resolveBranchId($claims), 'from' => $from, 'to' => $to]);
+        $stmt->execute($params);
 
         $this->output($claims, [
             'brand_name' => 'Brand', 'items_sold' => 'Items Sold', 'quantity' => 'Quantity',
@@ -405,31 +440,92 @@ class ReportsController
         ], $stmt->fetchAll(), 'brand_category_wise_sales.xlsx');
     }
 
+    public function brandRouteWiseSales(): void
+    {
+        $claims = JwtAuthMiddleware::authenticate();
+        PermissionMiddleware::require($claims, 'reports.view_all');
+        [$from, $to] = $this->dateRange();
+        $params = ['b' => $this->resolveBranchId($claims), 'from' => $from, 'to' => $to];
+        $extra = '';
+        if (!empty($_GET['brand_id'])) {
+            $extra .= ' AND i.brand_id = :brand_id';
+            $params['brand_id'] = (int) $_GET['brand_id'];
+        }
+        if (!empty($_GET['route_id'])) {
+            $extra .= ' AND c.route_id = :route_id';
+            $params['route_id'] = (int) $_GET['route_id'];
+        }
+        if (!empty($_GET['search'])) {
+            $extra .= ' AND (i.item_name LIKE :q OR i.item_code LIKE :q2 OR b.name LIKE :q3 OR r.name LIKE :q4)';
+            $q = '%' . trim((string) $_GET['search']) . '%';
+            $params['q'] = $q;
+            $params['q2'] = $q;
+            $params['q3'] = $q;
+            $params['q4'] = $q;
+        }
+
+        $stmt = $this->pdo->prepare(
+            "SELECT COALESCE(b.name, 'Unbranded') AS brand_name,
+                    COALESCE(r.name, 'Unassigned') AS route_name,
+                    i.item_name AS item_name,
+                    i.item_code AS item_code,
+                    " . self::SALES_AGGREGATE_SQL . "
+             FROM invoice_items ii
+             JOIN invoices inv ON inv.id = ii.invoice_id
+             JOIN items i ON i.id = ii.item_id
+             LEFT JOIN brands b ON b.id = i.brand_id
+             LEFT JOIN customers c ON c.id = inv.customer_id
+             LEFT JOIN routes r ON r.id = c.route_id
+             WHERE inv.branch_id = :b AND inv.status = 'completed' AND inv.invoice_date BETWEEN :from AND :to{$extra}
+             GROUP BY b.id, b.name, c.route_id, r.name, i.id, i.item_name, i.item_code
+             ORDER BY net_sales DESC"
+        );
+        $stmt->execute($params);
+
+        $this->output($claims, [
+            'brand_name' => 'Brand', 'route_name' => 'Route', 'item_name' => 'Product Name', 'item_code' => 'SKU',
+            'quantity' => 'Quantity', 'gross_sales' => 'Gross Sales', 'discount' => 'Discount',
+            'gst' => 'GST', 'net_sales' => 'Net Sales',
+        ], $stmt->fetchAll(), 'brand_route_wise_sales.xlsx');
+    }
+
     /** Credit Outstanding & Limit Check — customers over credit_limit, sorted by days overdue. */
     public function creditOutstanding(): void
     {
         $claims = JwtAuthMiddleware::authenticate();
         PermissionMiddleware::require($claims, 'credit.view_shopwide_outstanding');
+        $params = ['b' => $this->resolveBranchId($claims)];
+        $extra = '';
+        if (!empty($_GET['route_id'])) {
+            $extra .= ' AND c.route_id = :route_id';
+            $params['route_id'] = (int) $_GET['route_id'];
+        }
+        if (!empty($_GET['brand_id'])) {
+            $extra .= ' AND EXISTS (SELECT 1 FROM invoice_items ii JOIN items it ON it.id = ii.item_id WHERE ii.invoice_id = i.id AND it.brand_id = :brand_id)';
+            $params['brand_id'] = (int) $_GET['brand_id'];
+        }
 
         $stmt = $this->pdo->prepare(
-            "SELECT c.ledger_name AS customer_name, c.phone, c.credit_limit,
+            "SELECT c.ledger_name AS customer_name, COALESCE(r.name, 'Unassigned') AS route_name,
+                    c.phone, c.credit_limit,
                     COALESCE(SUM(i.balance_due), 0) AS total_outstanding,
                     MIN(i.invoice_date) AS oldest_unpaid_date,
                     DATEDIFF(CURDATE(), MIN(i.invoice_date)) AS days_overdue
              FROM customers c
+             LEFT JOIN routes r ON r.id = c.route_id
              JOIN invoices i ON i.customer_id = c.id AND i.status = 'completed' AND i.balance_due > 0.009
-             WHERE c.branch_id = :b
-             GROUP BY c.id, c.ledger_name, c.phone, c.credit_limit
+             WHERE c.branch_id = :b{$extra}
+             GROUP BY c.id, c.ledger_name, r.name, c.phone, c.credit_limit
              ORDER BY days_overdue DESC"
         );
-        $stmt->execute(['b' => $this->resolveBranchId($claims)]);
+        $stmt->execute($params);
         $rows = $stmt->fetchAll();
         foreach ($rows as &$r) {
             $r['over_limit'] = (float) $r['total_outstanding'] > (float) $r['credit_limit'] ? 'Yes' : 'No';
         }
 
         $this->output($claims, [
-            'customer_name' => 'Customer', 'phone' => 'Phone', 'credit_limit' => 'Credit Limit',
+            'customer_name' => 'Customer', 'route_name' => 'Route', 'phone' => 'Phone', 'credit_limit' => 'Credit Limit',
             'total_outstanding' => 'Outstanding', 'days_overdue' => 'Days Overdue', 'over_limit' => 'Over Limit?',
         ], $rows, 'credit_outstanding.xlsx');
     }
@@ -1664,5 +1760,151 @@ public function profitDetail(): void
                 'warnings' => [],
             ],
         ]);
+    }
+
+    /** Stock Items Report — Brand + Route wise filterable branch stock. */
+    public function stockItemsReport(): void
+    {
+        $claims = JwtAuthMiddleware::authenticate();
+        PermissionMiddleware::require($claims, 'reports.view_all');
+        $branchId = $this->resolveBranchId($claims);
+        $params = ['b' => $branchId];
+        $extra = '';
+        if (!empty($_GET['brand_id'])) {
+            $extra .= ' AND i.brand_id = :brand_id';
+            $params['brand_id'] = (int) $_GET['brand_id'];
+        }
+        if (!empty($_GET['route_id'])) {
+            $rid = (int) $_GET['route_id'];
+            $extra .= ' AND (EXISTS (SELECT 1 FROM supplier_routes sr WHERE sr.supplier_id = i.supplier_id AND sr.route_id = :rid1)
+                            OR EXISTS (SELECT 1 FROM stock_issue_notes sin JOIN stock_issue_items sii ON sii.issue_id = sin.id WHERE sii.item_id = i.id AND sin.route_id = :rid2))';
+            $params['rid1'] = $rid;
+            $params['rid2'] = $rid;
+        }
+        if (!empty($_GET['search'])) {
+            $q = '%' . trim((string) $_GET['search']) . '%';
+            $extra .= ' AND (i.item_name LIKE :q1 OR i.item_code LIKE :q2 OR b.name LIKE :q3)';
+            $params['q1'] = $q;
+            $params['q2'] = $q;
+            $params['q3'] = $q;
+        }
+
+        $stmt = $this->pdo->prepare(
+            "SELECT i.item_code, i.item_name, COALESCE(b.name, 'Unbranded') AS brand_name,
+                    COALESCE(su.short_code, '') AS unit_code,
+                    COALESCE(sl.quantity_on_hand, 0) AS quantity_on_hand,
+                    COALESCE(i.net_srate, i.retail_price, 0) AS selling_price,
+                    ROUND(COALESCE(sl.quantity_on_hand, 0) * COALESCE(i.cost_price, 0), 2) AS stock_value
+             FROM items i
+             LEFT JOIN brands b ON b.id = i.brand_id
+             LEFT JOIN stock_units su ON su.id = i.base_unit_id
+             LEFT JOIN stock_ledger sl ON sl.item_id = i.id AND sl.owner_type = 'branch' AND sl.owner_id = :b
+             WHERE i.is_active = 1{$extra}
+             ORDER BY b.name ASC, i.item_name ASC"
+        );
+        $stmt->execute($params);
+
+        $this->output($claims, [
+            'item_code' => 'SKU', 'item_name' => 'Product Name', 'brand_name' => 'Brand',
+            'unit_code' => 'Unit', 'quantity_on_hand' => 'Stock Qty',
+            'selling_price' => 'Selling Price', 'stock_value' => 'Stock Value',
+        ], $stmt->fetchAll(), 'stock_items_report.xlsx');
+    }
+
+    /** Load Chart Report — Brand + Route wise van/route loading summary. */
+    public function loadChart(): void
+    {
+        $claims = JwtAuthMiddleware::authenticate();
+        PermissionMiddleware::require($claims, 'reports.view_all');
+        [$from, $to] = $this->dateRange();
+        $branchId = $this->resolveBranchId($claims);
+        $params = ['b' => $branchId, 'from' => $from, 'to' => $to];
+        $extra = '';
+        if (!empty($_GET['brand_id'])) {
+            $extra .= ' AND i.brand_id = :brand_id';
+            $params['brand_id'] = (int) $_GET['brand_id'];
+        }
+        if (!empty($_GET['route_id'])) {
+            $extra .= ' AND sin.route_id = :route_id';
+            $params['route_id'] = (int) $_GET['route_id'];
+        }
+        if (!empty($_GET['search'])) {
+            $q = '%' . trim((string) $_GET['search']) . '%';
+            $extra .= ' AND (i.item_name LIKE :q1 OR i.item_code LIKE :q2 OR b.name LIKE :q3 OR r.name LIKE :q4)';
+            $params['q1'] = $q;
+            $params['q2'] = $q;
+            $params['q3'] = $q;
+            $params['q4'] = $q;
+        }
+
+        $stmt = $this->pdo->prepare(
+            "SELECT COALESCE(r.name, 'Unassigned') AS route_name,
+                    COALESCE(b.name, 'Unbranded') AS brand_name,
+                    i.item_code, i.item_name,
+                    COALESCE(su.short_code, '') AS unit_code,
+                    SUM(sii.qty) AS total_qty,
+                    COUNT(DISTINCT sin.id) AS issue_count
+             FROM stock_issue_notes sin
+             JOIN stock_issue_items sii ON sii.issue_id = sin.id
+             JOIN items i ON i.id = sii.item_id
+             LEFT JOIN brands b ON b.id = i.brand_id
+             LEFT JOIN routes r ON r.id = sin.route_id
+             LEFT JOIN stock_units su ON su.id = i.base_unit_id
+             WHERE sin.branch_id = :b AND DATE(sin.issued_at) BETWEEN :from AND :to{$extra}
+             GROUP BY sin.route_id, r.name, b.id, b.name, i.id, i.item_code, i.item_name, su.short_code
+             ORDER BY r.name ASC, b.name ASC, i.item_name ASC"
+        );
+        $stmt->execute($params);
+
+        $this->output($claims, [
+            'route_name' => 'Route', 'brand_name' => 'Brand', 'item_code' => 'SKU',
+            'item_name' => 'Product Name', 'unit_code' => 'Unit',
+            'total_qty' => 'Load Qty', 'issue_count' => 'Issues',
+        ], $stmt->fetchAll(), 'load_chart.xlsx');
+    }
+
+    /** Stock Adjustment Report — Brand wise stock adjustments. */
+    public function stockAdjustmentReport(): void
+    {
+        $claims = JwtAuthMiddleware::authenticate();
+        PermissionMiddleware::require($claims, 'reports.view_all');
+        [$from, $to] = $this->dateRange();
+        $branchId = $this->resolveBranchId($claims);
+        $params = ['b' => $branchId, 'from' => $from, 'to' => $to];
+        $extra = '';
+        if (!empty($_GET['brand_id'])) {
+            $extra .= ' AND i.brand_id = :brand_id';
+            $params['brand_id'] = (int) $_GET['brand_id'];
+        }
+        if (!empty($_GET['search'])) {
+            $q = '%' . trim((string) $_GET['search']) . '%';
+            $extra .= ' AND (i.item_name LIKE :q1 OR i.item_code LIKE :q2 OR b.name LIKE :q3)';
+            $params['q1'] = $q;
+            $params['q2'] = $q;
+            $params['q3'] = $q;
+        }
+
+        $stmt = $this->pdo->prepare(
+            "SELECT DATE(sa.created_at) AS adjusted_date,
+                    COALESCE(b.name, 'Unbranded') AS brand_name,
+                    i.item_code, i.item_name,
+                    sa.adjustment_type, sa.qty,
+                    COALESCE(su.short_code, '') AS unit_code,
+                    sa.reason, COALESCE(sa.remarks, '') AS remarks
+             FROM stock_adjustments sa
+             JOIN items i ON i.id = sa.item_id
+             LEFT JOIN brands b ON b.id = i.brand_id
+             LEFT JOIN stock_units su ON su.id = i.base_unit_id
+             WHERE sa.owner_type = 'branch' AND sa.owner_id = :b
+               AND DATE(sa.created_at) BETWEEN :from AND :to{$extra}
+             ORDER BY sa.id DESC"
+        );
+        $stmt->execute($params);
+
+        $this->output($claims, [
+            'adjusted_date' => 'Date', 'brand_name' => 'Brand', 'item_code' => 'SKU',
+            'item_name' => 'Product Name', 'adjustment_type' => 'Type',
+            'qty' => 'Qty', 'unit_code' => 'Unit', 'reason' => 'Reason', 'remarks' => 'Remarks',
+        ], $stmt->fetchAll(), 'stock_adjustments_report.xlsx');
     }
 }

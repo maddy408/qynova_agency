@@ -470,6 +470,10 @@ $router->get('/api/reports/financial-summary/stock-adjustment-detail', fn () => 
 $router->get('/api/reports/financial-summary/order-management-detail', fn () => $reports->orderManagementDetail());
 $router->get('/api/reports/financial-summary/total-sales-detail', fn () => $reports->totalSalesDetail());
 $router->get('/api/reports/brand-category-wise-sales', fn () => $reports->brandCategoryWiseSales());
+$router->get('/api/reports/brand-route-wise-sales', fn () => $reports->brandRouteWiseSales());
+$router->get('/api/reports/stock-items', fn () => $reports->stockItemsReport());
+$router->get('/api/reports/load-chart', fn () => $reports->loadChart());
+$router->get('/api/reports/stock-adjustments', fn () => $reports->stockAdjustmentReport());
 
 $branches = new BranchController($pdo);
 $router->get('/api/branches', fn () => $branches->index());

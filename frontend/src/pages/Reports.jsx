@@ -2,7 +2,8 @@ import { useMemo, useState, useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileSpreadsheet, FileDown, PieChart } from 'lucide-react';
 import { reportsApi } from '../api/admin';
-import { pricingApi } from '../api/catalog';
+import { brandsApi, pricingApi } from '../api/catalog';
+import { routesApi } from '../api/parties';
 import { Tabs } from '../components/Tabs';
 import { Button } from '../components/Button.jsx';
 import { FinancialSummaryReport } from '../components/FinancialSummaryReport.jsx';
@@ -451,9 +452,17 @@ const SALES_REPORTS = [
     columns: { brand_name: 'Brand', category_name: 'Category', items_sold: 'Items Sold', quantity: 'Qty', gross_sales: 'Gross Sales', discount: 'Discount', gst: 'GST', net_sales: 'Net Sales' },
   },
   {
+    key: 'brand_route', label: 'Brand & Route', apiPath: 'brand-route-wise-sales', rowKey: '_key',
+    fetch: async (params) => (await reportsApi.brandRouteWiseSales(params)).map((r, i) => ({ ...r, _key: `${r.brand_name}__${r.route_name}__${r.item_code || i}` })),
+    columns: { brand_name: 'Brand', route_name: 'Route', item_name: 'Product Name', item_code: 'SKU', quantity: 'Qty', gross_sales: 'Gross Sales', discount: 'Discount', gst: 'GST', net_sales: 'Net Sales' },
+    searchable: ['brand_name', 'route_name', 'item_name', 'item_code'],
+    supportsBrandRoute: true,
+  },
+  {
     key: 'item', label: 'Item Wise', apiPath: 'item-wise-sales', fetch: reportsApi.itemWiseSales, rowKey: 'item_code',
     columns: { item_name: 'Item', item_code: 'SKU', barcode: 'Barcode', brand_name: 'Brand', category_name: 'Category', supplier_name: 'Supplier', quantity: 'Qty Sold', gross_sales: 'Gross Sales', discount: 'Discount', gst: 'GST', net_sales: 'Net Sales' },
     searchable: ['item_name', 'item_code', 'barcode'],
+    supportsBrandRoute: true,
   },
 ];
 
@@ -470,14 +479,27 @@ function SalesWiseReportPanel({ report, canExport }) {
   const [to, setTo] = useState(todayStr());
   const [appliedFrom, setAppliedFrom] = useState(todayStr());
   const [appliedTo, setAppliedTo] = useState(todayStr());
+  const [brandId, setBrandId] = useState('');
+  const [routeId, setRouteId] = useState('');
   const [search, setSearch] = useState('');
   const [exportError, setExportError] = useState('');
   const [exportingExcel, setExportingExcel] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
 
+  const showBrandRoute = report.supportsBrandRoute || report.key === 'brand';
+  const brandsQuery = useQuery({ queryKey: ['brands'], queryFn: brandsApi.list, enabled: showBrandRoute });
+  const routesQuery = useQuery({ queryKey: ['routes'], queryFn: routesApi.list, enabled: showBrandRoute });
+
+  const fetchParams = useMemo(() => {
+    const p = { from: appliedFrom, to: appliedTo };
+    if (showBrandRoute && brandId) p.brand_id = brandId;
+    if (showBrandRoute && routeId) p.route_id = routeId;
+    return p;
+  }, [appliedFrom, appliedTo, showBrandRoute, brandId, routeId]);
+
   const query = useQuery({
-    queryKey: ['sales-report', report.key, appliedFrom, appliedTo],
-    queryFn: () => report.fetch({ from: appliedFrom, to: appliedTo }),
+    queryKey: ['sales-report', report.key, fetchParams],
+    queryFn: () => report.fetch(fetchParams),
   });
   const rows = useMemo(() => query.data || [], [query.data]);
   const filteredRows = useMemo(() => {
@@ -501,7 +523,7 @@ function SalesWiseReportPanel({ report, canExport }) {
 
   const filtersText = `From ${appliedFrom} to ${appliedTo}`;
   const applyFilters = () => { setAppliedFrom(from); setAppliedTo(to); };
-  const resetFilters = () => { setFrom(todayStr()); setTo(todayStr()); setAppliedFrom(todayStr()); setAppliedTo(todayStr()); setSearch(''); };
+  const resetFilters = () => { setFrom(todayStr()); setTo(todayStr()); setAppliedFrom(todayStr()); setAppliedTo(todayStr()); setBrandId(''); setRouteId(''); setSearch(''); };
 
   const handleExportExcel = async () => {
     setExportError('');
@@ -516,7 +538,7 @@ function SalesWiseReportPanel({ report, canExport }) {
           filename: `${report.apiPath}_${appliedFrom}_${appliedTo}.csv`,
         });
       } else {
-        await reportsApi.downloadExport(report.apiPath, { from: appliedFrom, to: appliedTo });
+        await reportsApi.downloadExport(report.apiPath, fetchParams);
       }
     } catch (err) {
       setExportError(err?.response?.data?.error || err?.message || 'Unable to generate the Excel file. Please try again.');
@@ -577,6 +599,37 @@ function SalesWiseReportPanel({ report, canExport }) {
           >
             Reset
           </button>
+
+          {showBrandRoute && (
+            <>
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Brand</label>
+                <select
+                  value={brandId}
+                  onChange={(e) => setBrandId(e.target.value)}
+                  className="w-36 rounded-xl border border-[#D5E3F7] bg-white px-3 py-1.5 text-sm font-medium text-slate-800 transition focus:border-[#2449C6] focus:outline-none focus:ring-2 focus:ring-[#2449C6]/20"
+                >
+                  <option value="">All Brands</option>
+                  {(brandsQuery.data || []).map((b) => (
+                    <option key={b.id} value={b.id}>{b.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Route</label>
+                <select
+                  value={routeId}
+                  onChange={(e) => setRouteId(e.target.value)}
+                  className="w-36 rounded-xl border border-[#D5E3F7] bg-white px-3 py-1.5 text-sm font-medium text-slate-800 transition focus:border-[#2449C6] focus:outline-none focus:ring-2 focus:ring-[#2449C6]/20"
+                >
+                  <option value="">All Routes</option>
+                  {(routesQuery.data || []).map((r) => (
+                    <option key={r.id} value={r.id}>{r.name}</option>
+                  ))}
+                </select>
+              </div>
+            </>
+          )}
 
           {report.searchable && (
             <input
@@ -842,20 +895,59 @@ function SnapshotExportBar({ canExport, onExport, pdfConfig, excelConfig, select
 }
 
 function CreditOutstandingPanel({ canExport }) {
-  const query = useQuery({ queryKey: ['report-credit-outstanding'], queryFn: reportsApi.creditOutstanding });
+  const [brandId, setBrandId] = useState('');
+  const [routeId, setRouteId] = useState('');
+  const brandsQuery = useQuery({ queryKey: ['brands'], queryFn: brandsApi.list });
+  const routesQuery = useQuery({ queryKey: ['routes'], queryFn: routesApi.list });
+
+  const params = useMemo(() => {
+    const p = {};
+    if (brandId) p.brand_id = brandId;
+    if (routeId) p.route_id = routeId;
+    return p;
+  }, [brandId, routeId]);
+
+  const query = useQuery({
+    queryKey: ['report-credit-outstanding', params],
+    queryFn: () => reportsApi.creditOutstanding(params),
+  });
   const rows = query.data || [];
   const selection = useTableSelection(rows, (r, i) => r.customer_name || i);
 
   const columns = [
-    { key: 'customer_name', label: 'Customer' }, { key: 'phone', label: 'Phone' }, { key: 'credit_limit', label: 'Credit Limit' },
+    { key: 'customer_name', label: 'Customer' }, { key: 'route_name', label: 'Route' }, { key: 'phone', label: 'Phone' }, { key: 'credit_limit', label: 'Credit Limit' },
     { key: 'total_outstanding', label: 'Outstanding' }, { key: 'days_overdue', label: 'Days Overdue' }, { key: 'over_limit', label: 'Over Limit?' },
   ];
   return (
     <div>
+      <div className="mb-3 flex flex-wrap items-end gap-2.5">
+        <div>
+          <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Brand</label>
+          <select
+            value={brandId}
+            onChange={(e) => setBrandId(e.target.value)}
+            className="w-40 rounded-xl border border-[#D5E3F7] bg-white px-3 py-1.5 text-sm font-medium text-slate-800 focus:border-[#2449C6] focus:outline-none"
+          >
+            <option value="">All Brands</option>
+            {(brandsQuery.data || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Route</label>
+          <select
+            value={routeId}
+            onChange={(e) => setRouteId(e.target.value)}
+            className="w-40 rounded-xl border border-[#D5E3F7] bg-white px-3 py-1.5 text-sm font-medium text-slate-800 focus:border-[#2449C6] focus:outline-none"
+          >
+            <option value="">All Routes</option>
+            {(routesQuery.data || []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+          </select>
+        </div>
+      </div>
       <SnapshotExportBar
         canExport={canExport}
         selection={selection}
-        onExport={() => reportsApi.downloadExport('credit-outstanding', {})}
+        onExport={() => reportsApi.downloadExport('credit-outstanding', params)}
         pdfConfig={{
           title: 'Credit Outstanding', filtersText: 'Current outstanding balances',
           columns: Object.fromEntries(columns.map((c) => [c.key, c.label])), rows,
@@ -1074,6 +1166,190 @@ function LowStockPanel({ canExport }) {
         }}
       />
       <GenericTable rows={rows} columns={columns} selection={selection} />
+    </div>
+  );
+}
+
+function StockItemsPanel({ canExport }) {
+  const [brandId, setBrandId] = useState('');
+  const [routeId, setRouteId] = useState('');
+  const [search, setSearch] = useState('');
+  const brandsQuery = useQuery({ queryKey: ['brands'], queryFn: brandsApi.list });
+  const routesQuery = useQuery({ queryKey: ['routes'], queryFn: routesApi.list });
+
+  const params = useMemo(() => {
+    const p = {};
+    if (brandId) p.brand_id = brandId;
+    if (routeId) p.route_id = routeId;
+    if (search.trim()) p.search = search.trim();
+    return p;
+  }, [brandId, routeId, search]);
+
+  const query = useQuery({ queryKey: ['report-stock-items', params], queryFn: () => reportsApi.stockItems(params) });
+  const rows = query.data || [];
+  const selection = useTableSelection(rows, (r, i) => r.item_code || i);
+  const columns = [
+    { key: 'item_code', label: 'SKU' }, { key: 'item_name', label: 'Product Name' }, { key: 'brand_name', label: 'Brand' },
+    { key: 'unit_code', label: 'Unit' }, { key: 'quantity_on_hand', label: 'Stock Qty' },
+    { key: 'selling_price', label: 'Selling Price' }, { key: 'stock_value', label: 'Stock Value' },
+  ];
+
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap items-end gap-2.5">
+        <div>
+          <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Brand</label>
+          <select value={brandId} onChange={(e) => setBrandId(e.target.value)} className="w-40 rounded-xl border border-[#D5E3F7] bg-white px-3 py-1.5 text-sm font-medium text-slate-800 focus:border-[#2449C6] focus:outline-none">
+            <option value="">All Brands</option>
+            {(brandsQuery.data || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Route</label>
+          <select value={routeId} onChange={(e) => setRouteId(e.target.value)} className="w-40 rounded-xl border border-[#D5E3F7] bg-white px-3 py-1.5 text-sm font-medium text-slate-800 focus:border-[#2449C6] focus:outline-none">
+            <option value="">All Routes</option>
+            {(routesQuery.data || []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+          </select>
+        </div>
+        <input
+          type="text"
+          placeholder="Search product…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-48 rounded-xl border border-[#D5E3F7] bg-[#F8FAFD] px-3.5 py-1.5 text-sm font-medium text-slate-800 focus:border-[#2449C6] focus:bg-white focus:outline-none"
+        />
+      </div>
+      <SnapshotExportBar
+        canExport={canExport}
+        selection={selection}
+        onExport={() => reportsApi.downloadExport('stock-items', params)}
+        pdfConfig={{
+          title: 'Stock Items Report', filtersText: 'Brand & Route wise stock',
+          columns: Object.fromEntries(columns.map((c) => [c.key, c.label])), rows,
+          totalsRow: { quantity_on_hand: sumColumn(rows, 'quantity_on_hand'), stock_value: sumColumn(rows, 'stock_value') },
+          filename: 'stock_items_report.pdf',
+        }}
+      />
+      <GenericTable rows={rows} columns={columns} totalKeys={['quantity_on_hand', 'stock_value']} selection={selection} />
+    </div>
+  );
+}
+
+function LoadChartPanel({ canExport }) {
+  const { from, to, setFrom, setTo, appliedFrom, appliedTo, applyFilters, resetFilters } = useDateRange();
+  const [brandId, setBrandId] = useState('');
+  const [routeId, setRouteId] = useState('');
+  const [search, setSearch] = useState('');
+  const brandsQuery = useQuery({ queryKey: ['brands'], queryFn: brandsApi.list });
+  const routesQuery = useQuery({ queryKey: ['routes'], queryFn: routesApi.list });
+
+  const params = useMemo(() => {
+    const p = { from: appliedFrom, to: appliedTo };
+    if (brandId) p.brand_id = brandId;
+    if (routeId) p.route_id = routeId;
+    if (search.trim()) p.search = search.trim();
+    return p;
+  }, [appliedFrom, appliedTo, brandId, routeId, search]);
+
+  const query = useQuery({ queryKey: ['report-load-chart', params], queryFn: () => reportsApi.loadChart(params) });
+  const rows = query.data || [];
+  const selection = useTableSelection(rows, (r, i) => `${r.route_name}_${r.item_code}_${i}`);
+  const columns = [
+    { key: 'route_name', label: 'Route' }, { key: 'brand_name', label: 'Brand' }, { key: 'item_code', label: 'SKU' },
+    { key: 'item_name', label: 'Product Name' }, { key: 'unit_code', label: 'Unit' },
+    { key: 'total_qty', label: 'Load Qty' }, { key: 'issue_count', label: 'Issues' },
+  ];
+
+  return (
+    <div>
+      <DateRangeBar
+        from={from} to={to} setFrom={setFrom} setTo={setTo}
+        onApply={applyFilters}
+        onReset={() => { resetFilters(); setBrandId(''); setRouteId(''); setSearch(''); }}
+        canExport={canExport}
+        onExport={() => reportsApi.downloadExport('load-chart', params)}
+        selection={selection}
+        pdfConfig={{
+          title: 'Load Chart', filtersText: `From ${appliedFrom} to ${appliedTo}`,
+          columns: Object.fromEntries(columns.map((c) => [c.key, c.label])), rows,
+          totalsRow: { total_qty: sumColumn(rows, 'total_qty') },
+          filename: `load_chart_${appliedFrom}_${appliedTo}.pdf`,
+        }}
+      />
+      <div className="mb-3 flex flex-wrap items-end gap-2.5">
+        <select value={brandId} onChange={(e) => setBrandId(e.target.value)} className="w-40 rounded-xl border border-[#D5E3F7] bg-white px-3 py-1.5 text-sm font-medium text-slate-800 focus:border-[#2449C6] focus:outline-none">
+          <option value="">All Brands</option>
+          {(brandsQuery.data || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+        </select>
+        <select value={routeId} onChange={(e) => setRouteId(e.target.value)} className="w-40 rounded-xl border border-[#D5E3F7] bg-white px-3 py-1.5 text-sm font-medium text-slate-800 focus:border-[#2449C6] focus:outline-none">
+          <option value="">All Routes</option>
+          {(routesQuery.data || []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+        </select>
+        <input
+          type="text"
+          placeholder="Search product…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-48 rounded-xl border border-[#D5E3F7] bg-[#F8FAFD] px-3.5 py-1.5 text-sm font-medium text-slate-800 focus:border-[#2449C6] focus:bg-white focus:outline-none"
+        />
+      </div>
+      <GenericTable rows={rows} columns={columns} totalKeys={['total_qty']} selection={selection} />
+    </div>
+  );
+}
+
+function StockAdjustmentsPanel({ canExport }) {
+  const { from, to, setFrom, setTo, appliedFrom, appliedTo, applyFilters, resetFilters } = useDateRange();
+  const [brandId, setBrandId] = useState('');
+  const [search, setSearch] = useState('');
+  const brandsQuery = useQuery({ queryKey: ['brands'], queryFn: brandsApi.list });
+
+  const params = useMemo(() => {
+    const p = { from: appliedFrom, to: appliedTo };
+    if (brandId) p.brand_id = brandId;
+    if (search.trim()) p.search = search.trim();
+    return p;
+  }, [appliedFrom, appliedTo, brandId, search]);
+
+  const query = useQuery({ queryKey: ['report-stock-adjustments', params], queryFn: () => reportsApi.stockAdjustments(params) });
+  const rows = query.data || [];
+  const selection = useTableSelection(rows, (r, i) => `${r.adjusted_date}_${r.item_code}_${i}`);
+  const columns = [
+    { key: 'adjusted_date', label: 'Date' }, { key: 'brand_name', label: 'Brand' }, { key: 'item_code', label: 'SKU' },
+    { key: 'item_name', label: 'Product Name' }, { key: 'adjustment_type', label: 'Type' },
+    { key: 'qty', label: 'Qty' }, { key: 'unit_code', label: 'Unit' }, { key: 'reason', label: 'Reason' }, { key: 'remarks', label: 'Remarks' },
+  ];
+
+  return (
+    <div>
+      <DateRangeBar
+        from={from} to={to} setFrom={setFrom} setTo={setTo}
+        onApply={applyFilters}
+        onReset={() => { resetFilters(); setBrandId(''); setSearch(''); }}
+        canExport={canExport}
+        onExport={() => reportsApi.downloadExport('stock-adjustments', params)}
+        selection={selection}
+        pdfConfig={{
+          title: 'Stock Adjustments (Brand Wise)', filtersText: `From ${appliedFrom} to ${appliedTo}`,
+          columns: Object.fromEntries(columns.map((c) => [c.key, c.label])), rows,
+          totalsRow: { qty: sumColumn(rows, 'qty') },
+          filename: `stock_adjustments_${appliedFrom}_${appliedTo}.pdf`,
+        }}
+      />
+      <div className="mb-3 flex flex-wrap items-end gap-2.5">
+        <select value={brandId} onChange={(e) => setBrandId(e.target.value)} className="w-40 rounded-xl border border-[#D5E3F7] bg-white px-3 py-1.5 text-sm font-medium text-slate-800 focus:border-[#2449C6] focus:outline-none">
+          <option value="">All Brands</option>
+          {(brandsQuery.data || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+        </select>
+        <input
+          type="text"
+          placeholder="Search product…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-48 rounded-xl border border-[#D5E3F7] bg-[#F8FAFD] px-3.5 py-1.5 text-sm font-medium text-slate-800 focus:border-[#2449C6] focus:bg-white focus:outline-none"
+        />
+      </div>
+      <GenericTable rows={rows} columns={columns} totalKeys={['qty']} selection={selection} />
     </div>
   );
 }
@@ -1332,6 +1608,9 @@ export function Reports() {
   if (canAll) tabs.push({ key: 'expense-income', label: 'Expense & Income', content: <ExpenseIncomePanel canExport={canExport} /> });
   if (canProfit) tabs.push({ key: 'profit', label: 'Profit (P&L)', content: <ProfitPanel canExport={canExport} /> });
   if (canAll) tabs.push({ key: 'low-stock', label: 'Low Stock', content: <LowStockPanel canExport={canExport} /> });
+  if (canAll) tabs.push({ key: 'stock-items', label: 'Stock Items (Brand+Route)', content: <StockItemsPanel canExport={canExport} /> });
+  if (canAll) tabs.push({ key: 'load-chart', label: 'Load Chart (Brand+Route)', content: <LoadChartPanel canExport={canExport} /> });
+  if (canAll) tabs.push({ key: 'stock-adjustments', label: 'Stock Adjustments (Brand)', content: <StockAdjustmentsPanel canExport={canExport} /> });
 
   return (
     <div className="space-y-6">

@@ -50,6 +50,7 @@ function CustomersPanel({ canManage }) {
   const [gstin, setGstin] = useState('');
   const [address, setAddress] = useState('');
   const [pincode, setPincode] = useState('');
+  const [pincodeError, setPincodeError] = useState('');
   const [customerGroup, setCustomerGroup] = useState('');
   const [openingBalance, setOpeningBalance] = useState('0');
   const [doj, setDoj] = useState('');
@@ -108,6 +109,7 @@ function CustomersPanel({ canManage }) {
     setGstin('');
     setAddress('');
     setPincode('');
+    setPincodeError('');
     setCustomerGroup('');
     setOpeningBalance('0');
     setDoj('');
@@ -132,7 +134,9 @@ function CustomersPanel({ canManage }) {
     setIsActive(item.status === 'inactive' || item.is_active === 0 || item.is_active === false ? false : true);
     setGstin(item.gstin || '');
     setAddress(item.address || '');
-    setPincode(item.pincode || '');
+    const existingPincode = item.pincode || '';
+    setPincode(existingPincode);
+    setPincodeError(!existingPincode.trim() ? 'Pincode is required.' : (!/^\d{6}$/.test(existingPincode.trim()) ? 'Please enter a valid 6-digit Pincode.' : ''));
     setCustomerGroup(item.customer_group || '');
     setOpeningBalance(String(item.opening_balance ?? '0'));
     setDoj(item.doj || '');
@@ -157,6 +161,18 @@ function CustomersPanel({ canManage }) {
       setFormError('Invalid GSTIN format. Expected 15 characters, e.g. 27AAPFU0939F1ZV.');
       return;
     }
+    const trimmedPincode = pincode.trim();
+    if (!trimmedPincode) {
+      setPincodeError('Pincode is required.');
+      setFormError('Pincode is required.');
+      return;
+    }
+    if (!/^\d{6}$/.test(trimmedPincode)) {
+      setPincodeError('Please enter a valid 6-digit Pincode.');
+      setFormError('Please enter a valid 6-digit Pincode.');
+      return;
+    }
+    setPincodeError('');
     const parsedCreditLimit = Number(creditLimit || 0);
     let parsedOpeningBalance = Number(openingBalance || 0);
     if (parsedOpeningBalance <= 0.009 && parsedCreditLimit > 0.009) {
@@ -374,16 +390,43 @@ function CustomersPanel({ canManage }) {
             </div>
 
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-[#0B1B45] mb-1">Pincode</label>
+              <label htmlFor="customer-pincode-input" className="block text-xs font-bold uppercase tracking-wider text-[#0B1B45] mb-1">
+                Pincode <span className="text-rose-600">*</span>
+              </label>
               <input
+                id="customer-pincode-input"
                 type="text"
+                inputMode="numeric"
+                maxLength={6}
                 value={pincode}
-                onChange={(e) => setPincode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                onChange={(e) => {
+                  const val = e.target.value.replace(/[^0-9]/g, '').slice(0, 6);
+                  setPincode(val);
+                  if (pincodeError) {
+                    if (!val.trim()) setPincodeError('Pincode is required.');
+                    else if (!/^\d{6}$/.test(val)) setPincodeError('Please enter a valid 6-digit Pincode.');
+                    else setPincodeError('');
+                  }
+                }}
+                onBlur={() => {
+                  const v = pincode.trim();
+                  if (!v) setPincodeError('Pincode is required.');
+                  else if (!/^\d{6}$/.test(v)) setPincodeError('Please enter a valid 6-digit Pincode.');
+                  else setPincodeError('');
+                }}
                 placeholder="e.g., 600001"
                 disabled={!canManage}
-                className="w-full rounded-xl border border-[#D5E3F7] bg-white px-3.5 py-2 text-sm font-medium text-[#0B1B45] shadow-xs outline-none transition focus:border-[#2449C6] focus:ring-2 focus:ring-[#2449C6]/15"
+                className={`w-full rounded-xl border bg-white px-3.5 py-2 text-sm font-medium text-[#0B1B45] shadow-xs outline-none transition focus:ring-2 ${
+                  pincodeError
+                    ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500/15'
+                    : 'border-[#D5E3F7] focus:border-[#2449C6] focus:ring-[#2449C6]/15'
+                }`}
               />
-              <p className="mt-1 text-[11px] font-medium text-slate-400">Required for E-Invoice / E-Way Bill export on GST invoices.</p>
+              {pincodeError ? (
+                <p className="mt-1 text-xs font-semibold text-rose-600">{pincodeError}</p>
+              ) : (
+                <p className="mt-1 text-[11px] font-medium text-slate-400">Required for E-Invoice / E-Way Bill export on GST invoices.</p>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">

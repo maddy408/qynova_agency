@@ -2,6 +2,8 @@ import { useState, useMemo } from 'react';
 import { View, Text, TouchableOpacity, FlatList, ScrollView, TextInput, Alert, StyleSheet } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { reportsApi } from '../../api/admin';
+import { brandsApi } from '../../api/catalog';
+import { routesApi } from '../../api/parties';
 import { friendlyErrorMessage } from '../../api/client';
 import { Icon } from '../../components/Icon';
 import { downloadAndShareFile, saveAndShareBase64 } from '../../utils/fileExportService';
@@ -11,7 +13,10 @@ import { buildXlsxBase64 } from '../../utils/excelWriter';
 import { colors } from '../../theme/colors';
 
 const REPORTS = [
-  { key: 'credit_outstanding', label: 'Credit Outstanding', fetch: (params) => reportsApi.creditOutstanding(params) },
+  { key: 'credit_outstanding', label: 'Credit Outstanding', fetch: (params) => reportsApi.creditOutstanding(params), supportsBrand: true, supportsRoute: true },
+  { key: 'stock_items', label: 'Stock Items (Brand+Route)', fetch: (params) => reportsApi.stockItems(params), supportsBrand: true, supportsRoute: true, supportsSearch: true },
+  { key: 'load_chart', label: 'Load Chart (Brand+Route)', fetch: (params) => reportsApi.loadChart(params), supportsBrand: true, supportsRoute: true, supportsSearch: true },
+  { key: 'stock_adjustments', label: 'Stock Adjustments (Brand)', fetch: (params) => reportsApi.stockAdjustments(params), supportsBrand: true, supportsSearch: true },
   { key: 'low_stock', label: 'Low Stock', fetch: (params) => reportsApi.lowStock(params) },
   { key: 'gst_register', label: 'GST Register', fetch: (params) => reportsApi.gstRegister(params) },
   { key: 'purchase_register', label: 'Purchase Register', fetch: (params) => reportsApi.purchaseRegister(params) },
@@ -44,6 +49,14 @@ const SALES_REPORTS = [
     key: 'brand', label: 'Brand Wise Sales', apiPath: 'brand-wise-sales', fetch: reportsApi.brandWiseSales,
     rowKey: 'brand_name',
     columns: { brand_name: 'Brand', items_sold: 'Items Sold', quantity: 'Quantity', gross_sales: 'Gross Sales', discount: 'Discount', gst: 'GST', net_sales: 'Net Sales' },
+    supportsBrand: true, supportsRoute: true, supportsSearch: true,
+  },
+  {
+    key: 'brand_route', label: 'Brand & Route Sales', apiPath: 'brand-route-wise-sales',
+    fetch: async (params) => (await reportsApi.brandRouteWiseSales(params)).map((r, i) => ({ ...r, _key: `${r.brand_name}__${r.route_name}__${r.item_code || i}` })),
+    rowKey: '_key',
+    columns: { brand_name: 'Brand', route_name: 'Route', item_name: 'Product Name', item_code: 'SKU', quantity: 'Quantity', gross_sales: 'Gross Sales', discount: 'Discount', gst: 'GST', net_sales: 'Net Sales' },
+    supportsBrand: true, supportsRoute: true, supportsSearch: true,
   },
   {
     key: 'category', label: 'Category Wise Sales', apiPath: 'category-wise-sales', fetch: reportsApi.categoryWiseSales,
@@ -60,6 +73,7 @@ const SALES_REPORTS = [
     key: 'item', label: 'Item Wise Sales', apiPath: 'item-wise-sales', fetch: reportsApi.itemWiseSales,
     rowKey: 'item_code',
     columns: { item_name: 'Item', item_code: 'SKU', barcode: 'Barcode', brand_name: 'Brand', category_name: 'Category', supplier_name: 'Supplier', quantity: 'Qty Sold', gross_sales: 'Gross Sales', discount: 'Discount', gst: 'GST', net_sales: 'Net Sales' },
+    supportsBrand: true, supportsRoute: true, supportsSearch: true,
   },
   {
     key: 'profit_invoice_wise', label: 'Invoice-wise Profit/Loss', apiPath: 'profit/invoice-wise',
@@ -96,12 +110,26 @@ function SalesReportDetail({ report, onBack }) {
   const [to, setTo] = useState(todayStr());
   const [appliedFrom, setAppliedFrom] = useState(monthStartStr());
   const [appliedTo, setAppliedTo] = useState(todayStr());
+  const [brandId, setBrandId] = useState('');
+  const [routeId, setRouteId] = useState('');
+  const [search, setSearch] = useState('');
   const [selectedKeys, setSelectedKeys] = useState([]);
   const [busy, setBusy] = useState(false);
 
+  const brandsQuery = useQuery({ queryKey: ['brands'], queryFn: brandsApi.list, enabled: !!report.supportsBrand });
+  const routesQuery = useQuery({ queryKey: ['routes'], queryFn: routesApi.list, enabled: !!report.supportsRoute });
+
+  const fetchParams = useMemo(() => {
+    const p = { from: appliedFrom, to: appliedTo };
+    if (report.supportsBrand && brandId) p.brand_id = brandId;
+    if (report.supportsRoute && routeId) p.route_id = routeId;
+    if (report.supportsSearch && search.trim()) p.search = search.trim();
+    return p;
+  }, [appliedFrom, appliedTo, report.supportsBrand, report.supportsRoute, report.supportsSearch, brandId, routeId, search]);
+
   const query = useQuery({
-    queryKey: ['sales-report', report.key, appliedFrom, appliedTo],
-    queryFn: () => report.fetch({ from: appliedFrom, to: appliedTo }),
+    queryKey: ['sales-report', report.key, fetchParams],
+    queryFn: () => report.fetch(fetchParams),
   });
   const rows = useMemo(() => query.data || [], [query.data]);
   const numericKeys = Object.keys(report.columns).filter((k) => NUMERIC_REPORT_KEYS.has(k));
@@ -117,7 +145,7 @@ function SalesReportDetail({ report, onBack }) {
   const filtersText = `From ${appliedFrom} to ${appliedTo}`;
 
   const applyFilters = () => { setAppliedFrom(from); setAppliedTo(to); setSelectedKeys([]); };
-  const clearFilters = () => { setFrom(monthStartStr()); setTo(todayStr()); setAppliedFrom(monthStartStr()); setAppliedTo(todayStr()); setSelectedKeys([]); };
+  const clearFilters = () => { setFrom(monthStartStr()); setTo(todayStr()); setAppliedFrom(monthStartStr()); setAppliedTo(todayStr()); setBrandId(''); setRouteId(''); setSearch(''); setSelectedKeys([]); };
 
   const toggleSelect = (key) => setSelectedKeys((prev) => (prev.includes(key) ? prev.filter((x) => x !== key) : [...prev, key]));
   const selectAll = () => setSelectedKeys(rows.map((r) => String(r[report.rowKey])));
@@ -180,6 +208,43 @@ function SalesReportDetail({ report, onBack }) {
         <TouchableOpacity style={styles.applyBtn} onPress={applyFilters}><Text style={styles.applyBtnText}>Apply</Text></TouchableOpacity>
         <TouchableOpacity style={styles.clearBtn} onPress={clearFilters}><Text style={styles.clearBtnText}>Clear</Text></TouchableOpacity>
       </View>
+
+      {(report.supportsBrand || report.supportsRoute || report.supportsSearch) && (
+        <View style={{ paddingHorizontal: 12, paddingBottom: 8, gap: 6 }}>
+          {report.supportsSearch && (
+            <TextInput
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search product / SKU..."
+              style={[styles.dateInput, { backgroundColor: colors.card }]}
+            />
+          )}
+          {report.supportsBrand && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              <TouchableOpacity style={[styles.clearBtn, !brandId && styles.applyBtn]} onPress={() => setBrandId('')}>
+                <Text style={!brandId ? styles.applyBtnText : styles.clearBtnText}>All Brands</Text>
+              </TouchableOpacity>
+              {(brandsQuery.data || []).map((b) => (
+                <TouchableOpacity key={b.id} style={[styles.clearBtn, String(brandId) === String(b.id) && styles.applyBtn]} onPress={() => setBrandId(String(b.id))}>
+                  <Text style={String(brandId) === String(b.id) ? styles.applyBtnText : styles.clearBtnText}>{b.name}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          )}
+          {report.supportsRoute && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              <TouchableOpacity style={[styles.clearBtn, !routeId && styles.applyBtn]} onPress={() => setRouteId('')}>
+                <Text style={!routeId ? styles.applyBtnText : styles.clearBtnText}>All Routes</Text>
+              </TouchableOpacity>
+              {(routesQuery.data || []).map((r) => (
+                <TouchableOpacity key={r.id} style={[styles.clearBtn, String(routeId) === String(r.id) && styles.applyBtn]} onPress={() => setRouteId(String(r.id))}>
+                  <Text style={String(routeId) === String(r.id) ? styles.applyBtnText : styles.clearBtnText}>{r.name}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          )}
+        </View>
+      )}
 
       <View style={styles.toolbar}>
         <ToolbarBtn label="Export Excel" onPress={exportExcel} disabled={busy} />
@@ -338,10 +403,24 @@ function ReportDetail({ report, onBack }) {
   const [to, setTo] = useState(todayStr());
   const [appliedFrom, setAppliedFrom] = useState(monthStartStr());
   const [appliedTo, setAppliedTo] = useState(todayStr());
+  const [brandId, setBrandId] = useState('');
+  const [routeId, setRouteId] = useState('');
+  const [search, setSearch] = useState('');
+
+  const brandsQuery = useQuery({ queryKey: ['brands'], queryFn: brandsApi.list, enabled: !!report.supportsBrand });
+  const routesQuery = useQuery({ queryKey: ['routes'], queryFn: routesApi.list, enabled: !!report.supportsRoute });
+
+  const fetchParams = useMemo(() => {
+    const p = { from: appliedFrom, to: appliedTo };
+    if (report.supportsBrand && brandId) p.brand_id = brandId;
+    if (report.supportsRoute && routeId) p.route_id = routeId;
+    if (report.supportsSearch && search.trim()) p.search = search.trim();
+    return p;
+  }, [appliedFrom, appliedTo, report.supportsBrand, report.supportsRoute, report.supportsSearch, brandId, routeId, search]);
 
   const query = useQuery({
-    queryKey: ['report', report.key, appliedFrom, appliedTo],
-    queryFn: () => report.fetch({ from: appliedFrom, to: appliedTo }),
+    queryKey: ['report', report.key, fetchParams],
+    queryFn: () => report.fetch(fetchParams),
   });
   const rows = useMemo(() => (Array.isArray(query.data) ? query.data : query.data ? [query.data] : []), [query.data]);
   const columns = useMemo(() => {
@@ -367,6 +446,9 @@ function ReportDetail({ report, onBack }) {
     setTo(todayStr());
     setAppliedFrom(monthStartStr());
     setAppliedTo(todayStr());
+    setBrandId('');
+    setRouteId('');
+    setSearch('');
     setSelectedKeys([]);
   };
 
@@ -427,6 +509,43 @@ function ReportDetail({ report, onBack }) {
         <TouchableOpacity style={styles.applyBtn} onPress={applyFilters}><Text style={styles.applyBtnText}>Apply</Text></TouchableOpacity>
         <TouchableOpacity style={styles.clearBtn} onPress={clearFilters}><Text style={styles.clearBtnText}>Clear</Text></TouchableOpacity>
       </View>
+
+      {(report.supportsBrand || report.supportsRoute || report.supportsSearch) && (
+        <View style={{ paddingHorizontal: 12, paddingBottom: 8, gap: 6 }}>
+          {report.supportsSearch && (
+            <TextInput
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search product / SKU..."
+              style={[styles.dateInput, { backgroundColor: colors.card }]}
+            />
+          )}
+          {report.supportsBrand && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              <TouchableOpacity style={[styles.clearBtn, !brandId && styles.applyBtn]} onPress={() => setBrandId('')}>
+                <Text style={!brandId ? styles.applyBtnText : styles.clearBtnText}>All Brands</Text>
+              </TouchableOpacity>
+              {(brandsQuery.data || []).map((b) => (
+                <TouchableOpacity key={b.id} style={[styles.clearBtn, String(brandId) === String(b.id) && styles.applyBtn]} onPress={() => setBrandId(String(b.id))}>
+                  <Text style={String(brandId) === String(b.id) ? styles.applyBtnText : styles.clearBtnText}>{b.name}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          )}
+          {report.supportsRoute && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              <TouchableOpacity style={[styles.clearBtn, !routeId && styles.applyBtn]} onPress={() => setRouteId('')}>
+                <Text style={!routeId ? styles.applyBtnText : styles.clearBtnText}>All Routes</Text>
+              </TouchableOpacity>
+              {(routesQuery.data || []).map((r) => (
+                <TouchableOpacity key={r.id} style={[styles.clearBtn, String(routeId) === String(r.id) && styles.applyBtn]} onPress={() => setRouteId(String(r.id))}>
+                  <Text style={String(routeId) === String(r.id) ? styles.applyBtnText : styles.clearBtnText}>{r.name}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          )}
+        </View>
+      )}
 
       <View style={styles.toolbar}>
         <ToolbarBtn label="Export Excel" onPress={exportExcel} disabled={busy} />

@@ -116,6 +116,9 @@ export function POS() {
   const [linkedPrebooking, setLinkedPrebooking] = useState(null);
   const [isQuickSale, setIsQuickSale] = useState(false);
   const [vehicleNo, setVehicleNo] = useState('');
+  const [gstDocType, setGstDocType] = useState('none'); // 'none' | 'einvoice' | 'ewaybill' | 'both'
+  const [vehicleNoError, setVehicleNoError] = useState('');
+  const [pincodeValidationError, setPincodeValidationError] = useState('');
   const [cart, setCart] = useState([]);
   const [billDiscount, setBillDiscount] = useState('');
   const [billDiscountMode, setBillDiscountMode] = useState('amount');
@@ -1000,7 +1003,7 @@ export function POS() {
     showPaymentModal,
     cartLength: cart.length,
     onProceed: () => handleProceedToPayment(),
-    onComplete: () => completeMutation.mutate(),
+    onComplete: () => validateAndCompleteSale(),
     onFocusQty: () => {
       if (cart.length === 0) {
         setMessage('Bill is empty. Scan or search products to begin.');
@@ -1106,6 +1109,9 @@ export function POS() {
     setSearch('');
     setIsQuickSale(false);
     setVehicleNo('');
+    setGstDocType('none');
+    setVehicleNoError('');
+    setPincodeValidationError('');
     setHeldId(null);
     setBillDiscount('');
     setBillDiscountMode('amount');
@@ -1205,6 +1211,28 @@ export function POS() {
     saveMutation.mutate();
   };
 
+  const validateAndCompleteSale = () => {
+    if (completeMutation.isPending) return;
+    if (billType === 'gst') {
+      const needsEway = gstDocType === 'ewaybill' || gstDocType === 'both';
+      const needsEinv = gstDocType === 'einvoice' || gstDocType === 'both';
+      if (needsEinv) {
+        const pin = String(selectedCustomer?.pincode || '').trim();
+        if (!selectedCustomer || !/^\d{6}$/.test(pin)) {
+          setPincodeValidationError('Customer Pincode is required for E-Invoice generation. Please update the customer details.');
+          return;
+        }
+      }
+      if (needsEway && !(vehicleNo || '').trim()) {
+        setVehicleNoError('Vehicle Number is required for E-Way Bill generation.');
+        return;
+      }
+    }
+    setPincodeValidationError('');
+    setVehicleNoError('');
+    completeMutation.mutate();
+  };
+
   const completeMutation = useMutation({
     mutationFn: async () => {
       if (!cartValidation.isValid) {
@@ -1231,6 +1259,22 @@ export function POS() {
         setLinkedPrebooking(null);
         searchParams.delete('prebooking_id');
         setSearchParams(searchParams);
+      }
+      if (billType === 'gst' && result?.id) {
+        if (gstDocType === 'einvoice' || gstDocType === 'both') {
+          try {
+            await invoicesApi.generateEInvoice(result.id);
+          } catch (e) {
+            console.error('E-Invoice generation failed after sale', e);
+          }
+        }
+        if (gstDocType === 'ewaybill' || gstDocType === 'both') {
+          try {
+            await invoicesApi.generateEWayBill(result.id);
+          } catch (e) {
+            console.error('E-Way Bill generation failed after sale', e);
+          }
+        }
       }
       setShowPaymentModal(false);
       setPrintingInvoiceId(result.id);
@@ -1717,7 +1761,13 @@ export function POS() {
                 <span className="text-[#94A3B8]">&bull;</span>
                 <span className="font-semibold text-[#475569]">
                   {selectedCustomer.address ? selectedCustomer.address.split(',')[0].trim() : 'Tenkasi'}
+                  {selectedCustomer.pincode ? ` - ${selectedCustomer.pincode}` : ''}
                 </span>
+                {billType === 'gst' && !/^\d{6}$/.test(String(selectedCustomer.pincode || '').trim()) && (
+                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 border border-amber-300">
+                    Missing Pincode (E-Invoice)
+                  </span>
+                )}
               </div>
             </div>
           )}
@@ -2207,8 +2257,22 @@ export function POS() {
           setBillDiscount={setBillDiscount}
           billDiscountMode={billDiscountMode}
           setBillDiscountMode={setBillDiscountMode}
-          onBack={() => setShowPaymentModal(false)}
-          onPay={() => completeMutation.mutate()}
+          billType={billType}
+          vehicleNo={vehicleNo}
+          setVehicleNo={(val) => {
+            setVehicleNo(val);
+            if (val.trim() && vehicleNoError) setVehicleNoError('');
+          }}
+          gstDocType={gstDocType}
+          setGstDocType={(next) => {
+            setGstDocType(next);
+            if (next !== 'ewaybill' && next !== 'both') setVehicleNoError('');
+            if (next !== 'einvoice' && next !== 'both') setPincodeValidationError('');
+          }}
+          vehicleNoError={vehicleNoError}
+          pincodeValidationError={pincodeValidationError}
+          onBack={() => { setShowPaymentModal(false); setVehicleNoError(''); setPincodeValidationError(''); }}
+          onPay={validateAndCompleteSale}
           isPending={completeMutation.isPending}
           isValid={cartValidation.isValid}
           error={completeMutation.error?.response?.data?.error || completeMutation.error?.message || null}
@@ -2292,6 +2356,13 @@ function PaymentModal({
   setBillDiscount,
   billDiscountMode,
   setBillDiscountMode,
+  billType,
+  vehicleNo,
+  setVehicleNo,
+  gstDocType,
+  setGstDocType,
+  vehicleNoError,
+  pincodeValidationError,
   onBack,
   onPay,
   isPending,
@@ -2540,6 +2611,60 @@ function PaymentModal({
                 />
               </div>
             ))}
+          </div>
+        )}
+
+        {billType === 'gst' && (
+          <div className="mb-2 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] p-2">
+            <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-[#475569]">
+              GST Document Type
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {[
+                { key: 'none', label: 'Normal' },
+                { key: 'einvoice', label: 'E-Invoice' },
+                { key: 'ewaybill', label: 'E-Way Bill' },
+                { key: 'both', label: 'E-Way + E-Invoice' },
+              ].map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setGstDocType(opt.key)}
+                  className={`rounded-xl px-2 py-1.5 text-[11px] font-bold transition-all text-center ${
+                    gstDocType === opt.key
+                      ? 'bg-gradient-to-r from-[#0B1B45] to-[#2449C6] text-white shadow-xs'
+                      : 'bg-white border border-[#CBD5E1] text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            {(gstDocType === 'ewaybill' || gstDocType === 'both') && (
+              <div className="mt-2">
+                <label htmlFor="pos-vehicle-no-input" className="mb-1 block text-[11px] font-bold text-[#475569]">
+                  Vehicle Number <span className="text-danger">*</span>
+                </label>
+                <input
+                  id="pos-vehicle-no-input"
+                  type="text"
+                  placeholder="e.g. TN01AB1234"
+                  value={vehicleNo}
+                  onChange={(e) => setVehicleNo(e.target.value.toUpperCase())}
+                  className={`input py-1 text-xs font-semibold ${
+                    vehicleNoError
+                      ? 'border-danger bg-rose-50 focus:border-danger'
+                      : 'border-[#CBD5E1] bg-white focus:border-[#2449C6]'
+                  }`}
+                />
+                {vehicleNoError && (
+                  <p className="mt-1 text-[11px] font-semibold text-danger">{vehicleNoError}</p>
+                )}
+              </div>
+            )}
+            {pincodeValidationError && (
+              <p className="mt-1.5 text-[11px] font-semibold text-danger">{pincodeValidationError}</p>
+            )}
           </div>
         )}
 
