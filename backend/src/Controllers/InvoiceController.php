@@ -161,7 +161,11 @@ class InvoiceController
             Response::error($e->getMessage() ?: 'Failed to complete invoice', 422);
         }
 
-        Response::json($result);
+        $branchId = (int) ($result['branch_id'] ?? $existing['branch_id']);
+        (new \App\Services\GstApiService($this->pdo))->autoGenerateOnComplete((int) $id, $branchId);
+        $fresh = $this->invoices->find((int) $id);
+
+        Response::json($fresh ?: $result);
     }
 
     /** PUT /api/invoices/{id}/edit — in-place edit of a COMPLETED invoice (distinct from update(), which is held-bill only). */
@@ -282,6 +286,36 @@ class InvoiceController
         Response::json($this->invoices->find((int) $id));
     }
 
+    /** POST /api/invoices/{id}/einvoice/generate — live or sandbox API generation via GstApiService. */
+    public function generateEInvoice(string $id): void
+    {
+        $claims = JwtAuthMiddleware::authenticate();
+        PermissionMiddleware::require($claims, 'pos.manage_gst_filing');
+        $invoice = $this->requireOwnedInvoice($claims, (int) $id);
+
+        try {
+            $res = (new \App\Services\GstApiService($this->pdo))->generateEinvoice((int) $id, (int) $invoice['branch_id']);
+            Response::json($res['invoice']);
+        } catch (\Throwable $e) {
+            Response::error($e->getMessage() ?: 'Failed to generate E-Invoice', 422);
+        }
+    }
+
+    /** POST /api/invoices/{id}/ewaybill/generate — live or sandbox API generation via GstApiService. */
+    public function generateEWayBill(string $id): void
+    {
+        $claims = JwtAuthMiddleware::authenticate();
+        PermissionMiddleware::require($claims, 'pos.manage_gst_filing');
+        $invoice = $this->requireOwnedInvoice($claims, (int) $id);
+
+        try {
+            $res = (new \App\Services\GstApiService($this->pdo))->generateEwaybill((int) $id, (int) $invoice['branch_id']);
+            Response::json($res['invoice']);
+        } catch (\Throwable $e) {
+            Response::error($e->getMessage() ?: 'Failed to generate E-Way Bill', 422);
+        }
+    }
+
     /** POST /api/invoices/{id}/einvoice/cancel-manual — the user cancelled the real IRN on the GST portal; this just reflects that status here. No API call is made. */
     public function cancelEInvoiceManual(string $id): void
     {
@@ -330,12 +364,25 @@ class InvoiceController
         $taxSlabs = [];
         foreach ($invoice['items'] as $item) {
             $pct = (float) $item['tax_percent'];
-            $taxSlabs[$pct] ??= ['gst_percent' => $pct, 'taxable' => 0, 'cgst' => 0, 'sgst' => 0, 'cess' => 0];
+            $cessPct = ((float) $item['line_total'] > 0 && (float) $item['cess_amount'] > 0)
+                ? round(((float) $item['cess_amount'] / (float) $item['line_total']) * 100, 2)
+                : 0.0;
+            $taxSlabs[$pct] ??= [
+                'gst_percent' => $pct,
+                'sgst_percent' => round($pct / 2, 2),
+                'cgst_percent' => round($pct / 2, 2),
+                'cess_percent' => $cessPct,
+                'taxable' => 0,
+                'cgst' => 0,
+                'sgst' => 0,
+                'cess' => 0,
+            ];
             $taxSlabs[$pct]['taxable'] += (float) $item['line_total'];
             $taxSlabs[$pct]['cgst'] += round((float) $item['tax_amount'] / 2, 2);
             $taxSlabs[$pct]['sgst'] += (float) $item['tax_amount'] - round((float) $item['tax_amount'] / 2, 2);
             $taxSlabs[$pct]['cess'] += (float) $item['cess_amount'];
         }
+        ksort($taxSlabs);
 
         $outstanding = $invoice['customer_id']
             ? (new CreditLedgerService($this->pdo))->currentOutstanding((int) $invoice['customer_id'])

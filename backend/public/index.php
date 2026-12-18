@@ -285,6 +285,8 @@ $router->post('/api/invoices/{id}/cancel', fn ($id) => $invoiceController->cance
 $router->post('/api/invoices/{id}/delete', fn ($id) => $invoiceController->deleteCompleted($id));
 $router->get('/api/invoices/{id}/print', fn ($id) => $invoiceController->print($id));
 $router->put('/api/invoices/{id}/transport', fn ($id) => $invoiceController->updateTransportDetails($id));
+$router->post('/api/invoices/{id}/einvoice/generate', fn ($id) => $invoiceController->generateEInvoice($id));
+$router->post('/api/invoices/{id}/ewaybill/generate', fn ($id) => $invoiceController->generateEWayBill($id));
 $router->post('/api/invoices/{id}/einvoice/cancel-manual', fn ($id) => $invoiceController->cancelEInvoiceManual($id));
 $router->post('/api/invoices/{id}/ewaybill/cancel-manual', fn ($id) => $invoiceController->cancelEWayBillManual($id));
 $router->get('/api/invoices/{id}/returnable-items', fn ($id) => $invoiceController->returnableItems($id));
@@ -486,6 +488,8 @@ $router->get('/api/settings/sequences', fn () => $settings->sequences());
 $router->put('/api/settings/sequences/{id}', fn ($id) => $settings->updateSequence($id));
 $router->get('/api/settings/pos-popup', fn () => $settings->posPopupSettings());
 $router->put('/api/settings/pos-popup', fn () => $settings->updatePosPopupSettings());
+$router->get('/api/settings/gst-api', fn () => $settings->gstApiSettings());
+$router->put('/api/settings/gst-api', fn () => $settings->updateGstApiSettings());
 
 try {
     $router->dispatch($method, $uri);

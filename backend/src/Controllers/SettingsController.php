@@ -254,4 +254,25 @@ class SettingsController
 
         $this->posPopupSettings();
     }
+
+    public function gstApiSettings(): void
+    {
+        $claims = JwtAuthMiddleware::authenticate();
+        $branchId = $this->resolveBranchId($claims);
+        Response::json((new \App\Services\GstApiService($this->pdo))->getSettings($branchId, true));
+    }
+
+    public function updateGstApiSettings(): void
+    {
+        $claims = JwtAuthMiddleware::authenticate();
+        PermissionMiddleware::require($claims, 'settings.manage');
+        $branchId = $this->resolveBranchId($claims);
+
+        $body = json_decode(file_get_contents('php://input'), true) ?? [];
+        try {
+            Response::json((new \App\Services\GstApiService($this->pdo))->saveSettings($branchId, $body));
+        } catch (\Throwable $e) {
+            Response::error($e->getMessage() ?: 'Failed to save GST API settings', 422);
+        }
+    }
 }

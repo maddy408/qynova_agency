@@ -121,10 +121,13 @@ class InvoiceModel
     {
         try {
             $stmt = $this->pdo->prepare(
-                'SELECT i.*, c.ledger_name AS customer_name, c.phone AS customer_phone, u.name AS employee_name,
+                'SELECT i.*, c.ledger_name AS customer_name, c.phone AS customer_phone,
+                        c.gstin AS customer_gstin, c.address AS customer_address, ci.name AS customer_city,
+                        u.name AS employee_name,
                         cu.name AS cancelled_by_name, du.name AS deleted_by_name
                  FROM invoices i
                  LEFT JOIN customers c ON c.id = i.customer_id
+                 LEFT JOIN cities ci ON ci.id = c.city_id
                  JOIN users u ON u.id = i.employee_id
                  LEFT JOIN users cu ON cu.id = i.cancelled_by
                  LEFT JOIN users du ON du.id = i.deleted_by
@@ -135,10 +138,13 @@ class InvoiceModel
         } catch (\PDOException $pe) {
             if (str_contains($pe->getMessage(), 'deleted_by') || str_contains($pe->getMessage(), 'Unknown column')) {
                 $stmt = $this->pdo->prepare(
-                    'SELECT i.*, c.ledger_name AS customer_name, c.phone AS customer_phone, u.name AS employee_name,
+                    'SELECT i.*, c.ledger_name AS customer_name, c.phone AS customer_phone,
+                            c.gstin AS customer_gstin, c.address AS customer_address, ci.name AS customer_city,
+                            u.name AS employee_name,
                             cu.name AS cancelled_by_name
                      FROM invoices i
                      LEFT JOIN customers c ON c.id = i.customer_id
+                     LEFT JOIN cities ci ON ci.id = c.city_id
                      JOIN users u ON u.id = i.employee_id
                      LEFT JOIN users cu ON cu.id = i.cancelled_by
                      WHERE i.id = :id'

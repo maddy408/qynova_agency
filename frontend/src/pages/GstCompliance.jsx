@@ -2,13 +2,16 @@ import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   FileJson, Upload, Download, Eye, X, CheckCircle2, ExternalLink,
-  FileText, History, ClipboardList, ShieldCheck,
+  FileText, History, ClipboardList, ShieldCheck, Zap, Printer,
 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { gstApi } from '../api/gst';
+import { invoicesApi } from '../api/invoices';
 import { Card } from '../components/Card.jsx';
 import { Badge } from '../components/Badge.jsx';
 import { Button } from '../components/Button.jsx';
 import { Pagination } from '../components/Pagination.jsx';
+import { PrintPreviewModal } from '../components/PrintPreviewModal.jsx';
 import { usePermission } from '../hooks/usePermission';
 
 const GST_STATUS_VARIANT = { not_generated: 'neutral', generated: 'success', failed: 'danger', cancelled: 'danger' };
@@ -73,20 +76,66 @@ function ErrorsList({ errors }) {
   );
 }
 
-function PreviewModal({ invoiceId, type, onClose }) {
+function PreviewModal({ invoiceId, type, onClose, onOpenPdf }) {
   const { data, isLoading } = useQuery({
     queryKey: ['gst-preview', type, invoiceId],
     queryFn: () => (type === 'einvoice' ? gstApi.previewEinvoice(invoiceId) : gstApi.previewEwaybill(invoiceId)),
   });
+  const isGenerated = Boolean(data?.already_generated);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
       <div className="max-h-[85vh] w-full max-w-2xl overflow-auto rounded-3xl border border-[#D5E3F7] bg-white p-6 shadow-2xl">
         <div className="mb-3 flex items-center justify-between border-b border-[#EAF1FA] pb-3">
-          <h3 className="font-bold text-[#0B1B45] flex items-center gap-2"><FileJson size={16} className="text-[#2449C6]" /> JSON Preview</h3>
+          <h3 className="font-bold text-[#0B1B45] flex items-center gap-2">
+            <FileJson size={16} className="text-[#2449C6]" />
+            {isGenerated
+              ? (type === 'einvoice' ? 'E-Invoice Details & JSON' : 'E-Way Bill Details & JSON')
+              : 'JSON Preview'}
+            {data?.invoice_no && <span className="font-mono text-xs text-slate-500">· {data.invoice_no}</span>}
+          </h3>
           <button onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"><X size={18} /></button>
         </div>
         {isLoading && <p className="text-xs font-semibold text-slate-400">Loading…</p>}
-        {data && data.errors?.length > 0 && (
+        {isGenerated && (
+          <div className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-900">
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-1 flex-1 min-w-0">
+                <p className="font-bold text-emerald-800 flex items-center gap-1.5">
+                  <CheckCircle2 size={14} />
+                  {type === 'einvoice' ? 'E-Invoice Already Generated' : 'E-Way Bill Already Generated'}
+                </p>
+                {type === 'einvoice' ? (
+                  <>
+                    {data.irn && (
+                      <p className="break-all"><span className="font-bold">IRN:</span> <span className="font-mono text-[11px]">{data.irn}</span></p>
+                    )}
+                    {data.ack_no && (
+                      <p><span className="font-bold">Ack No:</span> <span className="font-mono">{data.ack_no}</span>{data.ack_date ? ` · ${data.ack_date}` : ''}</p>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {data.eway_bill_no && (
+                      <p><span className="font-bold">E-Way Bill No:</span> <span className="font-mono font-bold">{data.eway_bill_no}</span></p>
+                    )}
+                    {data.eway_bill_date && (
+                      <p><span className="font-bold">Generated:</span> <span className="font-mono">{data.eway_bill_date}</span></p>
+                    )}
+                    {data.eway_bill_valid_until && (
+                      <p><span className="font-bold">Valid Until:</span> <span className="font-mono">{data.eway_bill_valid_until}</span></p>
+                    )}
+                  </>
+                )}
+              </div>
+              {type === 'einvoice' && data.einvoice_qr_code && (
+                <div className="shrink-0 rounded-lg bg-white p-1.5 border border-emerald-200">
+                  <QRCodeSVG value={data.einvoice_qr_code} size={96} level="L" />
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        {data && !isGenerated && data.errors?.length > 0 && (
           <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5">
             <p className="text-xs font-bold text-rose-700 mb-1">This invoice is not ready to export:</p>
             <ErrorsList errors={data.errors} />
@@ -97,7 +146,12 @@ function PreviewModal({ invoiceId, type, onClose }) {
             {JSON.stringify(data.json, null, 2)}
           </pre>
         )}
-        <div className="mt-4 flex justify-end">
+        <div className="mt-4 flex justify-end gap-2">
+          {onOpenPdf && (
+            <Button variant="gold" icon={<Printer size={14} />} onClick={() => { onClose(); onOpenPdf(invoiceId); }}>
+              View / Download PDF
+            </Button>
+          )}
           <Button variant="secondary" onClick={onClose}>Close</Button>
         </div>
       </div>
@@ -155,6 +209,9 @@ function InvoicePickerTab({ type }) {
   const [validation, setValidation] = useState(null);
   const [exportSummary, setExportSummary] = useState(null);
   const [actionError, setActionError] = useState('');
+  const [apiSuccess, setApiSuccess] = useState('');
+  const [generatingId, setGeneratingId] = useState(null);
+  const [printInvoiceId, setPrintInvoiceId] = useState(null);
   const [importResult, setImportResult] = useState(null);
   const fileInputRef = useRef(null);
 
@@ -220,6 +277,30 @@ function InvoicePickerTab({ type }) {
     onError: (err) => setActionError(err?.response?.data?.error || 'Import failed — check the file format.'),
   });
 
+  const generateMutation = useMutation({
+    mutationFn: (id) => {
+      setGeneratingId(id);
+      return type === 'einvoice' ? invoicesApi.generateEInvoice(id) : invoicesApi.generateEWayBill(id);
+    },
+    onSuccess: (res) => {
+      setGeneratingId(null);
+      setActionError('');
+      setApiSuccess(
+        type === 'einvoice'
+          ? `E-Invoice generated for ${res?.invoice?.invoice_no || 'invoice'}${res?.irn ? ` (IRN: ${res.irn})` : ''}.`
+          : `E-Way Bill generated for ${res?.invoice?.invoice_no || 'invoice'}${res?.eway_bill_no ? ` (EWB #: ${res.eway_bill_no})` : ''}.`
+      );
+      queryClient.invalidateQueries({ queryKey: ['gst-eligible'] });
+      queryClient.invalidateQueries({ queryKey: ['gst-preview'] });
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+    },
+    onError: (err) => {
+      setGeneratingId(null);
+      setApiSuccess('');
+      setActionError(err?.response?.data?.error || 'API generation failed.');
+    },
+  });
+
   return (
     <div className="space-y-4">
       <HowToUploadPanel type={type} />
@@ -244,7 +325,7 @@ function InvoicePickerTab({ type }) {
                 <th className="px-3 py-2.5">Customer</th>
                 <th className="px-3 py-2.5 text-right">Total</th>
                 <th className="px-3 py-2.5">Status</th>
-                <th className="px-3 py-2.5 text-right">Preview</th>
+                <th className="px-3 py-2.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EAF1FA]">
@@ -262,7 +343,36 @@ function InvoicePickerTab({ type }) {
                     {!r[eligibleField] && r[statusField] === 'not_generated' && <span className="ml-1 text-amber-600" title="Not eligible yet">⚠</span>}
                   </td>
                   <td className="px-3 py-2 text-right">
-                    <button onClick={() => setPreviewId(r.id)} className="rounded-lg border border-[#D5E3F7] bg-white p-1.5 text-slate-600 hover:bg-[#EDF5FF] hover:text-[#2449C6]"><Eye size={13} /></button>
+                    <div className="inline-flex items-center justify-end gap-1.5">
+                      {canManage && r[statusField] !== 'generated' && r[statusField] !== 'cancelled' && (
+                        <button
+                          type="button"
+                          disabled={generateMutation.isPending && generatingId === r.id}
+                          onClick={() => generateMutation.mutate(r.id)}
+                          title={type === 'einvoice' ? 'Generate E-Invoice via API' : 'Generate E-Way Bill via API'}
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+                        >
+                          <Zap size={11} />
+                          {generateMutation.isPending && generatingId === r.id ? 'Generating…' : 'Generate API'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setPreviewId(r.id)}
+                        title={r[statusField] === 'generated' ? 'View Details & JSON' : 'Preview JSON'}
+                        className="rounded-lg border border-[#D5E3F7] bg-white p-1.5 text-slate-600 hover:bg-[#EDF5FF] hover:text-[#2449C6]"
+                      >
+                        <Eye size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPrintInvoiceId(r.id)}
+                        title="View / Download Tax Invoice PDF"
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#D5E3F7] bg-white px-2 py-1 text-[11px] font-bold text-[#0B1B45] hover:bg-[#EDF5FF] hover:text-[#2449C6]"
+                      >
+                        <Printer size={12} /> PDF
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -292,6 +402,7 @@ function InvoicePickerTab({ type }) {
             </div>
           </div>
 
+          {apiSuccess && <p className="mt-3 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">{apiSuccess}</p>}
           {actionError && <p className="mt-3 text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">{actionError}</p>}
 
           {validation && (
@@ -329,7 +440,8 @@ function InvoicePickerTab({ type }) {
         </Card>
       )}
 
-      {previewId && <PreviewModal invoiceId={previewId} type={type} onClose={() => setPreviewId(null)} />}
+      {previewId && <PreviewModal invoiceId={previewId} type={type} onClose={() => setPreviewId(null)} onOpenPdf={(id) => setPrintInvoiceId(id)} />}
+      {printInvoiceId && <PrintPreviewModal invoiceId={printInvoiceId} onClose={() => setPrintInvoiceId(null)} />}
       {importResult && <ImportResultModal result={importResult} type={type} onClose={() => setImportResult(null)} />}
     </div>
   );

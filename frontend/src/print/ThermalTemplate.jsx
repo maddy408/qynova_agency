@@ -106,6 +106,7 @@ export function ThermalTemplate({ data }) {
       {(einvoiceGenerated || ewayGenerated) && <hr />}
       {einvoiceGenerated && (
         <div style={{ textAlign: 'center', fontSize: 9, wordBreak: 'break-all' }}>
+          {String(invoice.irn || '').startsWith('SANDBOX-SIM-') && <div><strong>[SANDBOX TEST]</strong></div>}
           <div>IRN: {invoice.irn}</div>
           <div>Ack No: {invoice.ack_no} | Ack Date: {invoice.ack_date}</div>
           <div style={{ display: 'flex', justifyContent: 'center', marginTop: 4 }}>

@@ -229,10 +229,12 @@ export function POS() {
     }
   }, [selectedCustomer]);
 
-  // Selecting a customer auto-applies their configured pricing type
+  // Selecting a customer auto-applies their configured pricing type and re-prices existing cart items
   useEffect(() => {
     if (selectedCustomer?.pricing_type) {
-      setPriceType(selectedCustomer.pricing_type);
+      const nextType = selectedCustomer.pricing_type;
+      setPriceType(nextType);
+      setCart((prev) => prev.map((line) => (line.item ? { ...line, rate: resolveSellingPrice(line.item, line.unit_id, nextType).rate } : line)));
     }
   }, [selectedCustomer]);
 
@@ -1249,9 +1251,17 @@ export function POS() {
           </div>
         </div>
 
-        {/* Right: Pricing Type Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto max-w-full">
-          <div className="inline-flex flex-wrap rounded-2xl bg-[#F1F5F9] p-0.5 border border-[#CBD5E1]">
+        {/* Right: Pricing Type Dropdown */}
+        <div className="flex items-center gap-2">
+          <label htmlFor="pos-price-type-select" className="text-[11px] font-bold uppercase tracking-wider text-[#475569] whitespace-nowrap">
+            Pricing Type
+          </label>
+          <select
+            id="pos-price-type-select"
+            value={priceType}
+            onChange={(e) => changePriceType(e.target.value)}
+            className="rounded-xl border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-bold text-[#0B1B45] shadow-2xs outline-none transition focus:border-[#2449C6] focus:ring-2 focus:ring-[#2449C6]/20 min-w-[150px]"
+          >
             {(() => {
               const raw = Array.isArray(pricingTypesQuery.data) ? pricingTypesQuery.data : [];
               const list = raw.length > 0
@@ -1266,20 +1276,11 @@ export function POS() {
               }
               return list;
             })().map((opt) => (
-              <button
-                key={opt.key}
-                type="button"
-                onClick={() => changePriceType(opt.key)}
-                className={`px-3 py-1 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
-                  priceType === opt.key
-                    ? 'bg-gradient-to-r from-[#0B1B45] to-[#2449C6] text-white shadow-xs'
-                    : 'text-[#475569] hover:text-[#0B1B45]'
-                }`}
-              >
+              <option key={opt.key} value={opt.key}>
                 {opt.label}
-              </button>
+              </option>
             ))}
-          </div>
+          </select>
         </div>
       </div>
 

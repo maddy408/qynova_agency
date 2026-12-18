@@ -107,10 +107,16 @@ function GstFilingModal({ invoiceId, onClose, canManage }) {
       {invoice.einvoice_status === 'failed' && invoice.einvoice_error ? (
         <Text style={{ color: colors.danger, fontSize: 12, marginTop: 4 }}>{invoice.einvoice_error}</Text>
       ) : null}
-      {canManage && invoice.einvoice_status === 'generated' && (
-        <TouchableOpacity style={[formStyles.secondaryBtn, styles.gstBtn, busy === 'einvoice_cancel' && formStyles.disabled]} disabled={busy === 'einvoice_cancel'} onPress={() => runAction('einvoice_cancel', () => invoicesApi.cancelEInvoiceManual(invoiceId, 'Cancelled on the GST portal, reflected from mobile'))}>
-          <Text style={formStyles.secondaryBtnText}>{busy === 'einvoice_cancel' ? 'Marking…' : 'Mark Cancelled'}</Text>
-        </TouchableOpacity>
+      {canManage && (
+        invoice.einvoice_status === 'generated' ? (
+          <TouchableOpacity style={[formStyles.secondaryBtn, styles.gstBtn, busy === 'einvoice_cancel' && formStyles.disabled]} disabled={busy === 'einvoice_cancel'} onPress={() => runAction('einvoice_cancel', () => invoicesApi.cancelEInvoiceManual(invoiceId, 'Cancelled on the GST portal, reflected from mobile'))}>
+            <Text style={formStyles.secondaryBtnText}>{busy === 'einvoice_cancel' ? 'Marking…' : 'Mark Cancelled'}</Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity style={[formStyles.primaryBtn, styles.gstBtn, busy === 'einvoice' && formStyles.disabled]} disabled={busy === 'einvoice'} onPress={() => runAction('einvoice', () => invoicesApi.generateEInvoice(invoiceId))}>
+            <Text style={formStyles.primaryBtnText}>{busy === 'einvoice' ? 'Generating…' : 'Generate E-Invoice'}</Text>
+          </TouchableOpacity>
+        )
       )}
 
       <Text style={[formStyles.label, { marginTop: 20 }]}>E-Way Bill</Text>
@@ -142,9 +148,13 @@ function GstFilingModal({ invoiceId, onClose, canManage }) {
               </TouchableOpacity>
             </View>
           )}
-          {invoice.eway_bill_status === 'generated' && (
+          {invoice.eway_bill_status === 'generated' ? (
             <TouchableOpacity style={[formStyles.secondaryBtn, styles.gstBtn, busy === 'eway_cancel' && formStyles.disabled]} disabled={busy === 'eway_cancel'} onPress={() => runAction('eway_cancel', () => invoicesApi.cancelEWayBillManual(invoiceId, 'Cancelled on the GST portal, reflected from mobile'))}>
               <Text style={formStyles.secondaryBtnText}>{busy === 'eway_cancel' ? 'Marking…' : 'Mark Cancelled'}</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity style={[formStyles.primaryBtn, styles.gstBtn, busy === 'eway' && formStyles.disabled]} disabled={busy === 'eway'} onPress={() => runAction('eway', () => invoicesApi.generateEWayBill(invoiceId))}>
+              <Text style={formStyles.primaryBtnText}>{busy === 'eway' ? 'Generating…' : 'Generate E-Way Bill'}</Text>
             </TouchableOpacity>
           )}
         </>

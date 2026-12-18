@@ -53,6 +53,7 @@ function GstFilingPanel({ invoice, canManage }) {
     try {
       await fn();
       invalidate();
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
     } catch (err) {
       setActionError(err?.response?.data?.error || err?.message || 'Request failed.');
     } finally {
@@ -87,11 +88,18 @@ function GstFilingPanel({ invoice, canManage }) {
         <div className="flex items-center gap-2">
           <span className="font-bold text-[#0B1B45]">E-Invoice (IRN)</span>
           <Badge variant={GST_STATUS_VARIANT[invoice.einvoice_status]}>{GST_STATUS_LABEL[invoice.einvoice_status]}</Badge>
+          {String(invoice.irn || '').startsWith('SANDBOX-SIM-') && <Badge variant="warning">SANDBOX TEST</Badge>}
         </div>
-        {canManage && invoice.einvoice_status === 'generated' && (
-          <Button size="sm" variant="danger" disabled={busy === 'einvoice_cancel'} onClick={() => runAction('einvoice_cancel', () => invoicesApi.cancelEInvoiceManual(invoice.id, 'Cancelled on the GST portal, reflected from Invoice Management'))}>
-            {busy === 'einvoice_cancel' ? 'Cancelling…' : 'Mark Cancelled'}
-          </Button>
+        {canManage && (
+          invoice.einvoice_status === 'generated' ? (
+            <Button size="sm" variant="danger" disabled={busy === 'einvoice_cancel'} onClick={() => runAction('einvoice_cancel', () => invoicesApi.cancelEInvoiceManual(invoice.id, 'Cancelled on the GST portal, reflected from Invoice Management'))}>
+              {busy === 'einvoice_cancel' ? 'Cancelling…' : 'Mark Cancelled'}
+            </Button>
+          ) : (
+            <Button size="sm" disabled={busy === 'einvoice'} onClick={() => runAction('einvoice', () => invoicesApi.generateEInvoice(invoice.id))} className="bg-gradient-to-r from-[#0B1B45] to-[#2449C6] text-white shadow-xs">
+              {busy === 'einvoice' ? 'Generating…' : 'Generate E-Invoice'}
+            </Button>
+          )
         )}
       </div>
       {invoice.irn && <div className="mb-2 text-xs font-mono text-slate-500 break-all">IRN: {invoice.irn} · Ack# {invoice.ack_no} · {invoice.ack_date}</div>}
@@ -103,13 +111,18 @@ function GstFilingPanel({ invoice, canManage }) {
         <div className="flex items-center gap-2">
           <span className="font-bold text-[#0B1B45]">E-Way Bill</span>
           <Badge variant={GST_STATUS_VARIANT[invoice.eway_bill_status]}>{GST_STATUS_LABEL[invoice.eway_bill_status]}</Badge>
+          {String(invoice.eway_bill_no || '').startsWith('SIM-EWB-') && <Badge variant="warning">SANDBOX TEST</Badge>}
         </div>
         {canManage && (
           <div className="flex gap-2">
             <Button size="sm" variant="secondary" onClick={() => setTransportOpen((v) => !v)} className="border-[#D5E3F7]">Transport Details</Button>
-            {invoice.eway_bill_status === 'generated' && (
+            {invoice.eway_bill_status === 'generated' ? (
               <Button size="sm" variant="danger" disabled={busy === 'eway_cancel'} onClick={() => runAction('eway_cancel', () => invoicesApi.cancelEWayBillManual(invoice.id, 'Cancelled on the GST portal, reflected from Invoice Management'))}>
                 {busy === 'eway_cancel' ? 'Cancelling…' : 'Mark Cancelled'}
+              </Button>
+            ) : (
+              <Button size="sm" disabled={busy === 'eway'} onClick={() => runAction('eway', () => invoicesApi.generateEWayBill(invoice.id))} className="bg-gradient-to-r from-[#0B1B45] to-[#2449C6] text-white shadow-xs">
+                {busy === 'eway' ? 'Generating…' : 'Generate E-Way Bill'}
               </Button>
             )}
           </div>

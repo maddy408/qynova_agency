@@ -517,6 +517,257 @@ function PosPopupSettingsPanel({ canManage }) {
   );
 }
 
+function GstApiSettingsPanel({ canManage }) {
+  const queryClient = useQueryClient();
+  const gstQuery = useQuery({ queryKey: ['settings-gst-api'], queryFn: settingsApi.getGstApi });
+  const [form, setForm] = useState(null);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (gstQuery.data && !form) {
+      setForm({
+        provider: gstQuery.data.provider || 'none',
+        environment: gstQuery.data.environment || 'sandbox',
+        api_key: gstQuery.data.api_key || '',
+        api_secret: '',
+        gst_username: gstQuery.data.gst_username || '',
+        gst_password: '',
+        auto_generate_einvoice: gstQuery.data.auto_generate_einvoice ? 1 : 0,
+        auto_generate_ewaybill: gstQuery.data.auto_generate_ewaybill ? 1 : 0,
+      });
+    }
+  }, [gstQuery.data]);
+
+  const saveMutation = useMutation({
+    mutationFn: settingsApi.updateGstApi,
+    onSuccess: (data) => {
+      setForm({
+        provider: data.provider || 'none',
+        environment: data.environment || 'sandbox',
+        api_key: data.api_key || '',
+        api_secret: '',
+        gst_username: data.gst_username || '',
+        gst_password: '',
+        auto_generate_einvoice: data.auto_generate_einvoice ? 1 : 0,
+        auto_generate_ewaybill: data.auto_generate_ewaybill ? 1 : 0,
+      });
+      queryClient.invalidateQueries({ queryKey: ['settings-gst-api'] });
+      setError('');
+      setMessage('GST API settings saved.');
+      setTimeout(() => setMessage(''), 3000);
+    },
+    onError: (err) => setError(err?.response?.data?.error || 'Failed to save GST API settings.'),
+  });
+
+  if (!form) return <div className="py-8 text-center text-xs font-semibold text-slate-400">Loading GST API settings…</div>;
+
+  const isProdApp = gstQuery.data?.app_env === 'production';
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-[#D5E3F7] bg-white shadow-xs p-6">
+      <div className="mb-4 flex items-center justify-between border-b border-[#EAF1FA] pb-3.5">
+        <div>
+          <h2 className="font-bold text-[#0B1B45] text-sm">GST E-Invoice &amp; E-Way Bill API Setup</h2>
+          <p className="text-xs text-slate-400 font-medium mt-0.5">
+            Configure API Sathi (₹1.56/bill Pay-As-You-Go) or Sandbox.co.in for automatic in-app IRN &amp; E-Way Bill generation.
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+        <div>
+          <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">API Provider</label>
+          <select
+            value={form.provider}
+            onChange={(e) => setForm({ ...form, provider: e.target.value })}
+            disabled={!canManage}
+            className="w-full rounded-xl border border-[#D5E3F7] bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:border-[#2449C6] focus:outline-none"
+          >
+            <option value="none">Disabled (Manual Portal JSON Upload Only)</option>
+            {!isProdApp && <option value="local_simulator">Local Sandbox Simulator (Free Local Test Mode)</option>}
+            <option value="apisathi">API Sathi GSP (Low-Budget ₹1.56/bill · Adaequare GSP)</option>
+            <option value="sandbox_co_in">Sandbox.co.in GSP API (Real Sandbox / Live)</option>
+          </select>
+        </div>
+
+        {form.provider === 'apisathi' && (
+          <>
+            <div>
+              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">Environment</label>
+              <select
+                value={form.environment}
+                onChange={(e) => setForm({ ...form, environment: e.target.value })}
+                disabled={!canManage}
+                className="w-full rounded-xl border border-[#D5E3F7] bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:border-[#2449C6] focus:outline-none"
+              >
+                <option value="sandbox">Free Test Mode (test_ key)</option>
+                <option value="production">Live Production (live_ key · ₹1.56/bill + GST)</option>
+              </select>
+            </div>
+            <div className="md:col-span-2">
+              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">API Sathi Key (`X-API-Key`)</label>
+              <input
+                type="text"
+                value={form.api_key}
+                onChange={(e) => setForm({ ...form, api_key: e.target.value })}
+                placeholder="test_... or live_..."
+                disabled={!canManage}
+                className="w-full rounded-xl border border-[#D5E3F7] bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 focus:border-[#2449C6] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">Govt Portal GSP Username (Adaequare)</label>
+              <input
+                type="text"
+                value={form.gst_username}
+                onChange={(e) => setForm({ ...form, gst_username: e.target.value })}
+                placeholder="API username created for Adaequare GSP"
+                disabled={!canManage}
+                className="w-full rounded-xl border border-[#D5E3F7] bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 focus:border-[#2449C6] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                Govt Portal GSP Password {gstQuery.data?.has_gst_password ? '(Saved — leave blank to keep)' : ''}
+              </label>
+              <input
+                type="password"
+                value={form.gst_password}
+                onChange={(e) => setForm({ ...form, gst_password: e.target.value })}
+                placeholder="API password"
+                disabled={!canManage}
+                className="w-full rounded-xl border border-[#D5E3F7] bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 focus:border-[#2449C6] focus:outline-none"
+              />
+            </div>
+            <div className="md:col-span-2 rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs font-medium text-blue-900">
+              For Live billing, log in to <span className="font-mono font-bold">ewaybillgst.gov.in</span> / <span className="font-mono font-bold">einvoice1.gst.gov.in</span> &rarr; <strong>Registration &rarr; For GSP</strong> &rarr; select <strong>Adaequare</strong> to create your GSP Username &amp; Password, then top up your <span className="font-mono font-bold">apisathi.in</span> wallet (min ₹500).
+            </div>
+          </>
+        )}
+
+        {form.provider === 'sandbox_co_in' && (
+          <>
+            <div>
+              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">Environment</label>
+              <select
+                value={form.environment}
+                onChange={(e) => setForm({ ...form, environment: e.target.value })}
+                disabled={!canManage}
+                className="w-full rounded-xl border border-[#D5E3F7] bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:border-[#2449C6] focus:outline-none"
+              >
+                <option value="sandbox">Sandbox / UAT (test-api.sandbox.co.in)</option>
+                <option value="production">Live Production (api.sandbox.co.in)</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">Sandbox API Key (`x-api-key`)</label>
+              <input
+                type="text"
+                value={form.api_key}
+                onChange={(e) => setForm({ ...form, api_key: e.target.value })}
+                placeholder="key_live_... or key_test_..."
+                disabled={!canManage}
+                className="w-full rounded-xl border border-[#D5E3F7] bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 focus:border-[#2449C6] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                Sandbox API Secret {gstQuery.data?.has_api_secret ? '(Saved — leave blank to keep)' : ''}
+              </label>
+              <input
+                type="password"
+                value={form.api_secret}
+                onChange={(e) => setForm({ ...form, api_secret: e.target.value })}
+                placeholder="Enter API Secret"
+                disabled={!canManage}
+                className="w-full rounded-xl border border-[#D5E3F7] bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 focus:border-[#2449C6] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">NIC Portal API Username (Optional)</label>
+              <input
+                type="text"
+                value={form.gst_username}
+                onChange={(e) => setForm({ ...form, gst_username: e.target.value })}
+                placeholder="API username from einvoice portal"
+                disabled={!canManage}
+                className="w-full rounded-xl border border-[#D5E3F7] bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 focus:border-[#2449C6] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                NIC Portal API Password {gstQuery.data?.has_gst_password ? '(Saved — leave blank to keep)' : ''}
+              </label>
+              <input
+                type="password"
+                value={form.gst_password}
+                onChange={(e) => setForm({ ...form, gst_password: e.target.value })}
+                placeholder="API password"
+                disabled={!canManage}
+                className="w-full rounded-xl border border-[#D5E3F7] bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 focus:border-[#2449C6] focus:outline-none"
+              />
+            </div>
+          </>
+        )}
+      </div>
+
+      {form.provider === 'local_simulator' && (
+        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-800">
+          Local Sandbox Simulator runs real GSTIN, HSN, UQC, Pincode &amp; Transport validations and generates clearly labeled <code>SANDBOX-SIM-*</code> test IRN/QR &amp; E-Way Bill numbers for local testing only.
+        </div>
+      )}
+
+      {form.provider !== 'none' && (
+        <div className="mt-4 flex flex-col gap-3">
+          <label className="flex items-center justify-between rounded-2xl border border-[#D5E3F7] p-4 hover:bg-[#F8FAFD] cursor-pointer transition">
+            <div>
+              <div className="font-bold text-sm text-[#0B1B45]">Auto-Generate E-Invoice on POS Bill Complete</div>
+              <div className="text-xs font-medium text-slate-500 mt-0.5">
+                Automatically creates IRN &amp; QR Code when a GST B2B bill (with customer GSTIN) is completed.
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={form.auto_generate_einvoice === 1}
+              onChange={(e) => setForm({ ...form, auto_generate_einvoice: e.target.checked ? 1 : 0 })}
+              disabled={!canManage}
+              className="h-5 w-5 rounded border-slate-300 text-[#2449C6] focus:ring-[#2449C6]/20"
+            />
+          </label>
+
+          <label className="flex items-center justify-between rounded-2xl border border-[#D5E3F7] p-4 hover:bg-[#F8FAFD] cursor-pointer transition">
+            <div>
+              <div className="font-bold text-sm text-[#0B1B45]">Auto-Generate E-Way Bill on POS Bill Complete</div>
+              <div className="text-xs font-medium text-slate-500 mt-0.5">
+                Automatically attempts E-Way Bill generation when a GST bill total is ₹50,000+ (requires transport details).
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={form.auto_generate_ewaybill === 1}
+              onChange={(e) => setForm({ ...form, auto_generate_ewaybill: e.target.checked ? 1 : 0 })}
+              disabled={!canManage}
+              className="h-5 w-5 rounded border-slate-300 text-[#2449C6] focus:ring-[#2449C6]/20"
+            />
+          </label>
+        </div>
+      )}
+
+      {error && <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600">{error}</div>}
+
+      {canManage && (
+        <div className="mt-6 flex items-center gap-3 pt-3 border-t border-[#EAF1FA]">
+          <Button onClick={() => saveMutation.mutate(form)} disabled={saveMutation.isPending} icon={<Save size={15} />}>
+            {saveMutation.isPending ? 'Saving…' : 'Save GST API Setup'}
+          </Button>
+          {message && <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200">{message}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PricingAndStaffPanel({ canCatalog, canStaff }) {
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -592,6 +843,7 @@ export function Settings() {
     { key: 'pos-popup', label: 'POS Price Popup', icon: <TrendingUp size={15} />, content: <PosPopupSettingsPanel canManage={canManage} /> },
     { key: 'print', label: 'Thermal Printer Setup', icon: <Printer size={15} />, content: <PrintSettingsPanel canManage={canManage} /> },
     { key: 'sequences', label: 'Invoice Sequences', icon: <Hash size={15} />, content: <SequencesPanel canManage={canManage} /> },
+    { key: 'gst-api', label: 'GST API Setup', icon: <ShieldCheck size={15} />, content: <GstApiSettingsPanel canManage={canManage} /> },
   ];
 
   if (canBranches) {

@@ -147,7 +147,7 @@ class GstEInvoiceJsonBuilder
                 'Gstin' => strtoupper((string) $branch['gstin']),
                 'LglNm' => (string) ($branch['print_name'] ?: $branch['branch_name']),
                 'Addr1' => (string) ($branch['address_line1'] ?? ''),
-                'Loc' => (string) ($branch['city'] ?? ''),
+                'Loc' => trim((string) ($branch['city'] ?? '')) ?: 'Local City',
                 'Pin' => (int) ($branch['pincode'] ?? 0),
                 'Stcd' => $sellerStcd,
                 'Ph' => $branch['phone'] ?: null,
@@ -157,7 +157,8 @@ class GstEInvoiceJsonBuilder
                 'Gstin' => strtoupper((string) $customer['gstin']),
                 'LglNm' => (string) $customer['ledger_name'],
                 'Pos' => $pos,
-                'Addr1' => (string) ($customer['address'] ?? ''),
+                'Addr1' => trim((string) ($customer['address'] ?? '')) ?: (trim((string) ($customer['city_name'] ?? '')) ?: 'Local Address'),
+                'Loc' => trim((string) ($customer['city_name'] ?? '')) ?: (trim((string) ($branch['city'] ?? '')) ?: 'Local City'),
                 'Pin' => (int) ($customer['pincode'] ?? 0),
                 'Stcd' => $buyerStcd,
                 'Ph' => $customer['phone'] ?: null,
@@ -169,7 +170,9 @@ class GstEInvoiceJsonBuilder
                 'SgstVal' => round($totalSgst, 2),
                 'IgstVal' => round($totalIgst, 2),
                 'CesVal' => round($totalCess, 2),
-                'Discount' => round($totalDiscount, 2),
+                // Line discounts are already deducted inside AssAmt/AssVal;
+                // passing them again here causes NIC TotInvVal sum mismatch.
+                'Discount' => 0.0,
                 'RndOffAmt' => round((float) ($invoice['round_off'] ?? 0), 2),
                 'TotInvVal' => round((float) $invoice['grand_total'], 2),
             ],
@@ -179,14 +182,17 @@ class GstEInvoiceJsonBuilder
         // E-Way Bill — only included when transport details have actually
         // been entered for this invoice.
         if (!empty($invoice['transporter_name']) || !empty($invoice['transporter_gstin'])) {
+            $vehNo = !empty($invoice['vehicle_no'])
+                ? strtoupper((string) preg_replace('/\s+/', '', (string) $invoice['vehicle_no']))
+                : null;
             $ewb = array_filter([
                 'TransId' => $invoice['transporter_gstin'] ?: null,
                 'TransName' => $invoice['transporter_name'] ?: null,
                 'TransMode' => $invoice['transport_mode'] ?: null,
-                'Distance' => !empty($invoice['transport_distance_km']) ? (string) (int) $invoice['transport_distance_km'] : null,
+                'Distance' => !empty($invoice['transport_distance_km']) ? (int) $invoice['transport_distance_km'] : null,
                 'TrnDocNo' => $invoice['transport_doc_no'] ?: null,
                 'TrnDocDt' => !empty($invoice['transport_doc_date']) ? date('d/m/Y', strtotime((string) $invoice['transport_doc_date'])) : null,
-                'VehNo' => $invoice['vehicle_no'] ?: null,
+                'VehNo' => $vehNo ?: null,
                 'VehType' => $invoice['vehicle_type'] ?: null,
             ], fn ($v) => $v !== null);
             if ($ewb !== []) {

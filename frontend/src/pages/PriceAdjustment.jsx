@@ -63,6 +63,7 @@ export function PricingPanel({ type, label }) {
       });
       setEdits({});
       queryClient.invalidateQueries({ queryKey: ['pricing', type] });
+      queryClient.invalidateQueries({ queryKey: ['items'] });
     } catch (err) {
       setMessage({ kind: 'error', text: err?.response?.data?.error || 'Save failed' });
     }

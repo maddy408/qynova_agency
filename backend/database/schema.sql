@@ -1480,3 +1480,21 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- =====================================================================
+-- Source: 20261210_113000_add_gst_api_settings.sql
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS gst_api_settings (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  branch_id INT UNSIGNED NOT NULL UNIQUE,
+  provider VARCHAR(50) NOT NULL DEFAULT 'none',
+  environment ENUM('sandbox','production') NOT NULL DEFAULT 'sandbox',
+  api_key VARCHAR(255) NULL,
+  api_secret VARCHAR(255) NULL,
+  gst_username VARCHAR(100) NULL,
+  gst_password VARCHAR(255) NULL,
+  auto_generate_einvoice TINYINT(1) NOT NULL DEFAULT 0,
+  auto_generate_ewaybill TINYINT(1) NOT NULL DEFAULT 0,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_gst_api_settings_branch FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+

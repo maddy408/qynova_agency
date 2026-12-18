@@ -87,6 +87,12 @@ export function ImportExcelModal({ onClose, onImported, api = itemsApi, rowLabel
       {result && (
         <View style={styles.resultBox}>
           <Text style={styles.sectionTitle}>Import Summary</Text>
+          {result.new_pricing_types?.length > 0 && (
+            <Text style={{ color: '#047857', fontSize: 12, fontWeight: '700', marginBottom: 6 }}>
+              {result.committed ? 'Auto-created pricing types: ' : 'New pricing types (will auto-create): '}
+              {result.new_pricing_types.join(', ')}
+            </Text>
+          )}
           <DetailRow label="Total Rows" value={String(result.total_rows)} />
           <DetailRow label="Valid Rows" value={String(result.valid_rows)} />
           <DetailRow label="Invalid Rows" value={String(result.invalid_rows)} />

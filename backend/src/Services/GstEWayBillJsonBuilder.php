@@ -107,7 +107,7 @@ class GstEWayBillJsonBuilder
             $itemList[] = [
                 'productName' => (string) $line['item_name_snapshot'],
                 'productDesc' => (string) $line['item_name_snapshot'],
-                'hsnCode' => (string) $line['hsn_snapshot'],
+                'hsnCode' => (int) preg_replace('/\D/', '', (string) $line['hsn_snapshot']),
                 'quantity' => (float) $line['qty'],
                 'qtyUnit' => $uqcMap[(int) $line['unit_id']] ?? 'OTH',
                 'taxableAmount' => $taxable,
@@ -118,24 +118,31 @@ class GstEWayBillJsonBuilder
             ];
         }
 
+        $vehNo = !empty($invoice['vehicle_no'])
+            ? strtoupper((string) preg_replace('/\s+/', '', (string) $invoice['vehicle_no']))
+            : null;
+        $toPlace = trim((string) ($customer['city_name'] ?? '')) ?: (trim((string) ($branch['city'] ?? '')) ?: 'Local City');
+
         return array_filter([
-            'supplyType' => $invoice['eway_supply_type'] ?: 'O',
-            'subSupplyType' => $invoice['eway_sub_supply_type'] ?: '1',
+            'supplyType' => $invoice['eway_supply_type'] ?? 'O',
+            'subSupplyType' => $invoice['eway_sub_supply_type'] ?? '1',
             'docType' => 'INV',
             'docNo' => (string) $invoice['invoice_no'],
             'docDate' => date('d/m/Y', strtotime((string) $invoice['invoice_date'])),
             'fromGstin' => strtoupper((string) $branch['gstin']),
             'fromTrdName' => (string) ($branch['print_name'] ?: $branch['branch_name']),
             'fromAddr1' => (string) ($branch['address_line1'] ?? ''),
-            'fromPlace' => (string) ($branch['city'] ?? ''),
+            'fromPlace' => trim((string) ($branch['city'] ?? '')) ?: 'Local City',
             'fromPincode' => (int) ($branch['pincode'] ?? 0),
-            'fromStateCode' => $sellerStcd,
+            'actFromStateCode' => (int) $sellerStcd,
+            'fromStateCode' => (int) $sellerStcd,
             'toGstin' => $buyerGstin,
             'toTrdName' => (string) ($customer['ledger_name'] ?? 'Walk-in Customer'),
-            'toAddr1' => (string) ($customer['address'] ?? ''),
-            'toPlace' => (string) ($branch['city'] ?? ''),
+            'toAddr1' => trim((string) ($customer['address'] ?? '')) ?: $toPlace,
+            'toPlace' => $toPlace,
             'toPincode' => (int) ($customer['pincode'] ?? ($branch['pincode'] ?? 0)),
-            'toStateCode' => $toStcd,
+            'actToStateCode' => (int) $toStcd,
+            'toStateCode' => (int) $toStcd,
             'transactionType' => 1,
             'totalValue' => round($totalTaxable, 2),
             'cgstValue' => round($totalCgst, 2),
@@ -143,14 +150,14 @@ class GstEWayBillJsonBuilder
             'igstValue' => round($totalIgst, 2),
             'cessValue' => 0.0,
             'totInvValue' => round((float) $invoice['grand_total'], 2),
-            'transporterId' => $invoice['transporter_gstin'] ?: null,
-            'transporterName' => $invoice['transporter_name'] ?: null,
-            'transMode' => $invoice['transport_mode'] ?: null,
+            'transporterId' => !empty($invoice['transporter_gstin']) ? $invoice['transporter_gstin'] : null,
+            'transporterName' => !empty($invoice['transporter_name']) ? $invoice['transporter_name'] : null,
+            'transMode' => !empty($invoice['transport_mode']) ? $invoice['transport_mode'] : null,
             'transDistance' => (string) (int) ($invoice['transport_distance_km'] ?? 0),
-            'transporterDocNo' => $invoice['transport_doc_no'] ?: null,
-            'transporterDocDate' => !empty($invoice['transport_doc_date']) ? date('d/m/Y', strtotime((string) $invoice['transport_doc_date'])) : null,
-            'vehicleNo' => $invoice['vehicle_no'] ?: null,
-            'vehicleType' => $invoice['vehicle_type'] ?: 'R',
+            'transDocNo' => !empty($invoice['transport_doc_no']) ? $invoice['transport_doc_no'] : null,
+            'transDocDate' => !empty($invoice['transport_doc_date']) ? date('d/m/Y', strtotime((string) $invoice['transport_doc_date'])) : null,
+            'vehicleNo' => $vehNo ?: null,
+            'vehicleType' => !empty($invoice['vehicle_type']) ? $invoice['vehicle_type'] : 'R',
             'itemList' => $itemList,
         ], fn ($v) => $v !== null);
     }

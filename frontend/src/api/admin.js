@@ -31,6 +31,8 @@ export const settingsApi = {
   updateSequence: async (id, prefix) => (await apiClient.put(`/settings/sequences/${id}`, { prefix })).data,
   getPosPopup: async () => (await apiClient.get('/settings/pos-popup')).data,
   updatePosPopup: async (data) => (await apiClient.put('/settings/pos-popup', data)).data,
+  getGstApi: async () => (await apiClient.get('/settings/gst-api')).data,
+  updateGstApi: async (data) => (await apiClient.put('/settings/gst-api', data)).data,
 };
 
 function reportUrl(path, params) {

@@ -70,6 +70,7 @@ function CustomersPanel({ canManage }) {
     mutationFn: customersApi.create,
     onSuccess: () => {
       invalidate();
+      queryClient.invalidateQueries({ queryKey: ['pricing-types'] });
       resetForm();
       showSuccess('Customer created successfully!');
     },
@@ -80,6 +81,7 @@ function CustomersPanel({ canManage }) {
     mutationFn: ({ id, data }) => customersApi.update(id, data),
     onSuccess: () => {
       invalidate();
+      queryClient.invalidateQueries({ queryKey: ['pricing-types'] });
       resetForm();
       showSuccess('Customer updated successfully!');
     },

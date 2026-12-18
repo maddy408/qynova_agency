@@ -50,6 +50,7 @@ export function POSScreen() {
   const [errorMessage, setErrorMessage] = useState('');
   const [barcodeVisible, setBarcodeVisible] = useState(false);
   const [completedInvoice, setCompletedInvoice] = useState(null);
+  const [priceTypeModalVisible, setPriceTypeModalVisible] = useState(false);
 
   const itemsQuery = useQuery({ queryKey: ['items', ''], queryFn: () => itemsApi.list('') });
   const customersQuery = useQuery({ queryKey: ['customers'], queryFn: customersApi.list });
@@ -76,13 +77,29 @@ export function POSScreen() {
     }
   }, [selectedCustomer]);
 
-  // Selecting a customer auto-applies their configured pricing type
-  // (Normal/Retail/Wholesale), mirroring web POS — only fires when the
-  // customer actually changes, so a manual price-tab change afterward for
-  // this bill is never overwritten again until a different customer is picked.
+  const pricingTypesList = useMemo(() => {
+    const raw = Array.isArray(pricingTypesQuery.data) ? pricingTypesQuery.data : [];
+    const base = raw.length > 0
+      ? raw.map((pt) => ({ code: pt.code, name: pt.name }))
+      : [
+          { code: 'normal', name: 'Normal' },
+          { code: 'retail', name: 'Retail' },
+          { code: 'wholesale', name: 'Wholesale' },
+        ];
+    if (priceType && !base.some((p) => p.code === priceType)) {
+      base.push({ code: priceType, name: priceType.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) });
+    }
+    return base;
+  }, [pricingTypesQuery.data, priceType]);
+
+  const activePricingLabel = (pricingTypesList.find((p) => p.code === priceType) || { name: 'Normal' }).name;
+
+  // Selecting a customer auto-applies their configured pricing type and re-prices cart items.
   useEffect(() => {
     if (selectedCustomer?.pricing_type) {
-      setPriceType(selectedCustomer.pricing_type);
+      const nextPt = selectedCustomer.pricing_type;
+      setPriceType(nextPt);
+      setCart((prev) => prev.map((l) => ({ ...l, rate: resolveSellingPrice(l.item, l.unit_id, nextPt).rate })));
     }
   }, [selectedCustomer]);
 
@@ -375,24 +392,59 @@ export function POSScreen() {
             <Text style={billingFormat === 'outstation' ? styles.segmentTextActive : styles.segmentText}>Distance</Text>
           </TouchableOpacity>
         </View>
-        <View style={styles.segment}>
-          {(Array.isArray(pricingTypesQuery.data) && pricingTypesQuery.data.length > 0
-            ? pricingTypesQuery.data
-            : [{ code: 'normal', name: 'Normal' }, { code: 'retail', name: 'Retail' }, { code: 'wholesale', name: 'Wholesale' }]
-          ).map((pt) => (
-            <TouchableOpacity
-              key={pt.code}
-              style={[styles.segmentBtn, priceType === pt.code && styles.segmentBtnActive]}
-              onPress={() => {
-                setPriceType(pt.code);
-                setCart((prev) => prev.map((l) => ({ ...l, rate: resolveSellingPrice(l.item, l.unit_id, pt.code).rate })));
-              }}
-            >
-              <Text style={priceType === pt.code ? styles.segmentTextActive : styles.segmentText}>{pt.name}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+        <TouchableOpacity
+          style={styles.priceDropdownBtn}
+          onPress={() => setPriceTypeModalVisible(true)}
+        >
+          <Text style={styles.priceDropdownText} numberOfLines={1}>{activePricingLabel}</Text>
+          <Text style={styles.priceDropdownChevron}>▾</Text>
+        </TouchableOpacity>
       </View>
+
+      <Modal
+        visible={priceTypeModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPriceTypeModalVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.priceModalBackdrop}
+          activeOpacity={1}
+          onPress={() => setPriceTypeModalVisible(false)}
+        >
+          <View style={styles.priceModalCard} onStartShouldSetResponder={() => true}>
+            <View style={styles.customerDropdownHeader}>
+              <Text style={styles.customerDropdownTitle}>Select Pricing Type</Text>
+              <TouchableOpacity onPress={() => setPriceTypeModalVisible(false)}>
+                <Text style={{ color: '#94a3b8', fontSize: 16, fontWeight: '700' }}>✕</Text>
+              </TouchableOpacity>
+            </View>
+            <FlatList
+              data={pricingTypesList}
+              keyExtractor={(item) => String(item.code)}
+              style={{ maxHeight: 300 }}
+              renderItem={({ item: pt }) => {
+                const active = priceType === pt.code;
+                return (
+                  <TouchableOpacity
+                    style={[styles.customerOption, active && styles.customerOptionActive]}
+                    onPress={() => {
+                      setPriceType(pt.code);
+                      setCart((prev) => prev.map((l) => ({ ...l, rate: resolveSellingPrice(l.item, l.unit_id, pt.code).rate })));
+                      setPriceTypeModalVisible(false);
+                    }}
+                  >
+                    <Text style={[styles.customerOptionName, active && styles.customerOptionNameActive, { flex: 1 }]}>
+                      {pt.name}
+                    </Text>
+                    {active && <Icon name="check" size={16} color={colors.gold} />}
+                  </TouchableOpacity>
+                );
+              }}
+            />
+          </View>
+        </TouchableOpacity>
+      </Modal>
 
       <View style={[styles.customerContainer, { zIndex: 10 }]}>
         <View style={styles.customerRow}>
@@ -607,6 +659,33 @@ const styles = StyleSheet.create({
   segmentBtnActive: { backgroundColor: colors.navbar },
   segmentText: { fontSize: 11, fontWeight: '600', color: colors.inkMuted },
   segmentTextActive: { fontSize: 11, fontWeight: '700', color: colors.gold },
+  priceDropdownBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.navbar,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.gold,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    maxWidth: 135,
+    gap: 6,
+  },
+  priceDropdownText: { fontSize: 11, fontWeight: '700', color: colors.gold, flexShrink: 1 },
+  priceDropdownChevron: { fontSize: 11, fontWeight: '700', color: colors.gold },
+  priceModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  priceModalCard: {
+    backgroundColor: '#0f172a',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#334155',
+    overflow: 'hidden',
+  },
   customerContainer: { paddingHorizontal: 12, marginBottom: 8, position: 'relative' },
   customerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   customerChip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.borderSoft, justifyContent: 'center', alignItems: 'center' },

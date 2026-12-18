@@ -31,7 +31,12 @@ export function EntityListScreen({ queryKey, api, title, fields, renderTitle, re
   const [excelBusy, setExcelBusy] = useState(false);
 
   const listQuery = useQuery({ queryKey: [queryKey], queryFn: api.list });
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: [queryKey] });
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: [queryKey] });
+    if (queryKey === 'customers') {
+      queryClient.invalidateQueries({ queryKey: ['pricing-types'] });
+    }
+  };
 
   const createMutation = useMutation({
     mutationFn: api.create,

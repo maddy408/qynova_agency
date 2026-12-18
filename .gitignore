@@ -44,6 +44,23 @@ mobile/ios/Pods/
 *.jsbundle
 
 # =====================================================================
+# real-estate-finance-system (customer app + license server + installer)
+# =====================================================================
+real-estate-finance-system/backend/vendor/
+real-estate-finance-system/backend/.env
+real-estate-finance-system/backend/data/mysql/
+real-estate-finance-system/frontend/node_modules/
+real-estate-finance-system/frontend/dist/
+real-estate-finance-system/license-server/backend/vendor/
+real-estate-finance-system/license-server/backend/.env
+real-estate-finance-system/license-server/backend/data/
+real-estate-finance-system/license-server/admin-panel/node_modules/
+real-estate-finance-system/license-server/admin-panel/dist/
+# Build output of installer/build_installer.ps1 - a generated USB payload,
+# not source. Includes its own fresh --no-dev vendor/ and frontend-dist/.
+real-estate-finance-system/installer/payload/
+
+# =====================================================================
 # veg-pos (wholesale vegetable commission shop — sibling project)
 # =====================================================================
 veg-pos/backend/vendor/
@@ -92,4 +109,11 @@ deploy_all.py
 scratch/
 db_backups/
 *.zip
+
+# Standalone nested repo, pushed to its own GitHub remote
+chit-fund/
+
+# Qynova's private signing key + license database live here — this must
+# never be committed anywhere, let alone pushed alongside the customer app.
+qynova-license-generator/
 

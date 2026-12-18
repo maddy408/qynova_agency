@@ -55,7 +55,7 @@ class GstExportService
         if ($customerId === null) {
             return null;
         }
-        $stmt = $this->pdo->prepare('SELECT * FROM customers WHERE id = :id');
+        $stmt = $this->pdo->prepare('SELECT c.*, ci.name AS city_name FROM customers c LEFT JOIN cities ci ON ci.id = c.city_id WHERE c.id = :id');
         $stmt->execute(['id' => $customerId]);
         return $stmt->fetch() ?: null;
     }
@@ -192,15 +192,44 @@ class GstExportService
         $uqcMap = $this->uqcMap();
 
         if ($type === 'einvoice') {
+            $alreadyGenerated = ($invoice['einvoice_status'] ?? '') === 'generated';
             $eligibility = (new GstEligibilityService())->checkEinvoiceEligibility($invoice, $customer);
             $builder = new GstEInvoiceJsonBuilder();
         } else {
+            $alreadyGenerated = ($invoice['eway_bill_status'] ?? '') === 'generated';
             $eligibility = (new GstEligibilityService())->checkEwayBillEligibility($invoice, $customer);
             $builder = new GstEWayBillJsonBuilder();
         }
+
+        if ($alreadyGenerated) {
+            $buildErrors = $builder->validate($invoice, $customer, $branch, $uqcMap);
+            $json = empty($buildErrors) ? $builder->build($invoice, $customer, $branch, $uqcMap) : null;
+
+            return [
+                'already_generated' => true,
+                'invoice_no' => $invoice['invoice_no'] ?? null,
+                'einvoice_status' => $invoice['einvoice_status'] ?? null,
+                'irn' => $invoice['irn'] ?? null,
+                'ack_no' => $invoice['ack_no'] ?? null,
+                'ack_date' => $invoice['ack_date'] ?? null,
+                'einvoice_qr_code' => $invoice['einvoice_qr_code'] ?? null,
+                'eway_bill_status' => $invoice['eway_bill_status'] ?? null,
+                'eway_bill_no' => $invoice['eway_bill_no'] ?? null,
+                'eway_bill_date' => $invoice['eway_bill_date'] ?? null,
+                'eway_bill_valid_until' => $invoice['eway_bill_valid_until'] ?? null,
+                'errors' => [],
+                'json' => $json,
+            ];
+        }
+
         $errors = $eligibility['eligible'] ? $builder->validate($invoice, $customer, $branch, $uqcMap) : $eligibility['reasons'];
         $json = empty($errors) ? $builder->build($invoice, $customer, $branch, $uqcMap) : null;
 
-        return ['errors' => $errors, 'json' => $json];
+        return [
+            'already_generated' => false,
+            'invoice_no' => $invoice['invoice_no'] ?? null,
+            'errors' => $errors,
+            'json' => $json,
+        ];
     }
 }

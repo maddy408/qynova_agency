@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Printer } from 'lucide-react';
+import { X, Printer, Download } from 'lucide-react';
 import { invoicesApi } from '../api/invoices';
 import { ThermalTemplate } from '../print/ThermalTemplate';
 import { A4Template } from '../print/A4Template';
@@ -17,6 +17,43 @@ export function PrintPreviewModal({ invoiceId, onClose }) {
   const [format, setFormat] = useState('a4');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [downloading, setDownloading] = useState(false);
+  const printAreaRef = useRef(null);
+
+  const handleDownloadPdf = async () => {
+    if (!printAreaRef.current || !data) return;
+    setDownloading(true);
+    try {
+      const [{ default: html2canvas }, { default: jsPDF }] = await Promise.all([
+        import('html2canvas'),
+        import('jspdf'),
+      ]);
+      const canvas = await html2canvas(printAreaRef.current, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+      });
+      const imgData = canvas.toDataURL('image/png');
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const pageHeight = doc.internal.pageSize.getHeight();
+      const margin = 6;
+      const usableW = pageWidth - margin * 2;
+      const ratio = canvas.height / canvas.width;
+      let renderW = usableW;
+      let renderH = usableW * ratio;
+      if (renderH > pageHeight - margin * 2) {
+        renderH = pageHeight - margin * 2;
+        renderW = renderH / ratio;
+      }
+      doc.addImage(imgData, 'PNG', margin, margin, renderW, renderH);
+      doc.save(`Invoice_${data.invoice?.invoice_no || data.invoice?.id || invoiceId}.pdf`);
+    } catch (e) {
+      setError(e?.message || 'PDF download failed.');
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   useEffect(() => {
     document.body.classList.add('has-print-modal');
@@ -71,6 +108,9 @@ export function PrintPreviewModal({ invoiceId, onClose }) {
               Share via WhatsApp
             </a>
           )}
+          <Button variant="secondary" icon={<Download size={15} />} disabled={!data || downloading} onClick={handleDownloadPdf}>
+            {downloading ? 'Saving PDF…' : 'Download PDF'}
+          </Button>
           <Button icon={<Printer size={15} />} onClick={() => window.print()}>Print</Button>
           <Button variant="secondary" icon={<X size={15} />} onClick={onClose}>Close</Button>
         </div>
@@ -80,7 +120,9 @@ export function PrintPreviewModal({ invoiceId, onClose }) {
       {!error && !data && <div className="mx-auto w-fit rounded-2xl border border-[#D5E3F7] bg-white p-6 text-sm font-semibold text-slate-500 shadow-lg">Loading preview…</div>}
       {data && (
         <div className="mx-auto w-fit rounded-2xl border border-[#D5E3F7] bg-white p-6 shadow-xl">
-          {format === 'thermal' ? <ThermalTemplate data={data} /> : <A4Template data={data} />}
+          <div ref={printAreaRef}>
+            {format === 'thermal' ? <ThermalTemplate data={data} /> : <A4Template data={data} />}
+          </div>
         </div>
       )}
     </div>,

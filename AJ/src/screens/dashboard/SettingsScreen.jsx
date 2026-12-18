@@ -567,6 +567,7 @@ function PriceAdjustmentPanel({ type, label }) {
     onSuccess: (result) => {
       setEdits({});
       queryClient.invalidateQueries({ queryKey: ['pricing', type] });
+      queryClient.invalidateQueries({ queryKey: ['items'] });
       Alert.alert('Saved', `Saved ${result.updated} ${label.toLowerCase()} price${result.updated === 1 ? '' : 's'}.`);
     },
     onError: (e) => Alert.alert('Error', friendlyErrorMessage(e)),
