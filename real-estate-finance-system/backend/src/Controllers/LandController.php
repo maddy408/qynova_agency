@@ -90,7 +90,7 @@ final class LandController
     public function delete(array $params, ?string $authorizationHeader): array
     {
         $claims = AuthMiddleware::authenticate($this->auth, $authorizationHeader);
-        PermissionMiddleware::require($this->auth, $claims, 'lands.manage');
+        PermissionMiddleware::require($this->auth, $claims, 'land.manage');
 
         $this->lands->delete($params['id']);
 

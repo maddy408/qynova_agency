@@ -261,20 +261,7 @@ final class FinanceService
             $goldPurity = null;
         }
 
-        $principalCollected = (int) ($document['principal_collected'] ?? 0);
-        $profitCollected = (int) ($document['profit_collected'] ?? 0);
-        $hasCollections = ($principalCollected + $profitCollected) > 0;
-        if ($hasCollections && (isset($GLOBALS['_fin_update_principal']) || isset($GLOBALS['_fin_update_profit']))) {
-            $newP = isset($GLOBALS['_fin_update_principal']) ? Money::toMinorUnits((string) $GLOBALS['_fin_update_principal']) : (int) $document['principal_amount'];
-            $newPr = isset($GLOBALS['_fin_update_profit']) ? Money::toMinorUnits((string) $GLOBALS['_fin_update_profit']) : (int) $document['profit_amount'];
-            if ($newP !== (int) $document['principal_amount'] || $newPr !== (int) $document['profit_amount']) {
-                throw new BusinessException('Cannot edit principal or return amount after collection has started.', 409);
-            }
-        }
-
         $this->finance->update($id, [
-            'principal_amount' => isset($GLOBALS['_fin_update_principal']) ? Money::toMinorUnits((string) $GLOBALS['_fin_update_principal']) : null,
-            'profit_amount' => isset($GLOBALS['_fin_update_profit']) ? Money::toMinorUnits((string) $GLOBALS['_fin_update_profit']) : null,
             'due_date' => $dueDate,
             'patta_number' => $pattaNumber,
             'survey_number' => $surveyNumber,
