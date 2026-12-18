@@ -1,7 +1,7 @@
 import { apiClient } from './client';
 
 export const dashboardApi = {
-  summary: async () => (await apiClient.get('/dashboard/summary')).data,
+  summary: async (params) => (await apiClient.get('/dashboard/summary', { params })).data,
 };
 
 export const rolesApi = {
@@ -55,4 +55,11 @@ export const reportsApi = {
   brandWiseSales: async (params) => (await apiClient.get(reportUrl('brand-wise-sales', params))).data,
   categoryWiseSales: async (params) => (await apiClient.get(reportUrl('category-wise-sales', params))).data,
   brandCategoryWiseSales: async (params) => (await apiClient.get(reportUrl('brand-category-wise-sales', params))).data,
+  financialSummary: async (params, signal) => (await apiClient.get(reportUrl('financial-summary', params), { signal })).data,
+  profitDetail: async (params, signal) => (await apiClient.get(reportUrl('financial-summary/profit-detail', params), { signal })).data,
+  productLossDetail: async (params, signal) => (await apiClient.get(reportUrl('financial-summary/product-loss-detail', params), { signal })).data,
+  stockPurchaseDetail: async (params, signal) => (await apiClient.get(reportUrl('financial-summary/stock-purchase-detail', params), { signal })).data,
+  stockAdjustmentDetail: async (params, signal) => (await apiClient.get(reportUrl('financial-summary/stock-adjustment-detail', params), { signal })).data,
+  orderManagementDetail: async (params, signal) => (await apiClient.get(reportUrl('financial-summary/order-management-detail', params), { signal })).data,
+  totalSalesDetail: async (params, signal) => (await apiClient.get(reportUrl('financial-summary/total-sales-detail', params), { signal })).data,
 };

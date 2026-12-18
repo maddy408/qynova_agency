@@ -52,6 +52,11 @@ const PAYMENT_METHODS = [
   { key: 'other', label: 'Other' },
 ];
 
+function normalizePricingType(rawType) {
+  const t = String(rawType || '').trim().toLowerCase();
+  return t || 'normal';
+}
+
 function newLine(item, priceType = 'normal') {
   return {
     key: `${item.id}-${Date.now()}-${Math.random()}`,
@@ -165,6 +170,7 @@ export function POS() {
   const scanErrorTimeoutRef = useRef(null);
   const lastScanRef = useRef({ code: '', time: 0 });
   const pendingFocusCellRef = useRef(null);
+  const lastAddedRowIndexRef = useRef(0);
 
   const showScanError = (msg) => {
     setIsScannerReady(false);
@@ -203,10 +209,12 @@ export function POS() {
 
   const selectedCustomer = useMemo(() => customers.find((c) => String(c.id) === String(customerId)), [customers, customerId]);
 
-  // Focus Customer Search on initial page load as requested (default cursor in customer field, dropdown open predefinedly)
+  // Focus Product Search on initial page load so user can immediately select products with Down Arrow + Enter
   useEffect(() => {
-    customerSearchInputRef.current?.focus();
-    setShowCustomerDropdown(true);
+    setShowCustomerDropdown(false);
+    setShowProductDropdown(true);
+    setProductSelectedIndex(0);
+    productSearchInputRef.current?.focus();
   }, []);
 
   // Close dropdowns on outside click
@@ -229,14 +237,21 @@ export function POS() {
     }
   }, [selectedCustomer]);
 
-  // Selecting a customer auto-applies their configured pricing type and re-prices existing cart items
+  // Selecting a customer auto-applies their configured pricing type and updates cart rates
+  const prevCustomerIdRef = useRef('');
   useEffect(() => {
-    if (selectedCustomer?.pricing_type) {
-      const nextType = selectedCustomer.pricing_type;
-      setPriceType(nextType);
-      setCart((prev) => prev.map((line) => (line.item ? { ...line, rate: resolveSellingPrice(line.item, line.unit_id, nextType).rate } : line)));
+    if (heldId) {
+      prevCustomerIdRef.current = String(customerId || '');
+      return;
     }
-  }, [selectedCustomer]);
+    if (selectedCustomer) {
+      const nextType = normalizePricingType(selectedCustomer.pricing_type);
+      changePriceType(nextType);
+    } else if (prevCustomerIdRef.current && !customerId) {
+      changePriceType('normal');
+    }
+    prevCustomerIdRef.current = String(customerId || '');
+  }, [selectedCustomer, customerId, heldId]);
 
   const isLocalBilling = billingFormat === 'local';
   const allowLocalFree = freeQtyQuery.data ? Number(freeQtyQuery.data.allow_local_free_qty) === 1 : true;
@@ -498,6 +513,7 @@ export function POS() {
       setIsQuickSale(false);
       setShowCustomerDropdown(false);
       setShowPaymentModal(false);
+      changePriceType('normal');
       return;
     }
     setCustomerId(String(customer.id));
@@ -505,12 +521,18 @@ export function POS() {
     setIsQuickSale(false);
     setShowCustomerDropdown(false);
     setShowPaymentModal(false);
-    // Shift focus to product search field and automatically show product list
+    changePriceType(normalizePricingType(customer.pricing_type));
+    // Shift focus to newly added product's qty if cart has items, otherwise to product search
     setTimeout(() => {
-      productSearchInputRef.current?.focus();
-      productSearchInputRef.current?.select();
-      setShowProductDropdown(true);
-      setProductSelectedIndex(0);
+      if (cart.length > 0) {
+        const targetRow = Math.min(lastAddedRowIndexRef.current ?? cart.length - 1, cart.length - 1);
+        focusBillCell(Math.max(0, targetRow), 'qty');
+      } else {
+        productSearchInputRef.current?.focus();
+        productSearchInputRef.current?.select();
+        setShowProductDropdown(true);
+        setProductSelectedIndex(0);
+      }
     }, 50);
   };
 
@@ -614,6 +636,7 @@ export function POS() {
     setIsScannerReady(false);
     setShowProductDropdown(false);
     setProductSelectedIndex(0);
+    lastAddedRowIndexRef.current = targetIndex;
     focusBillCell(targetIndex, 'qty');
 
     if (!isAlreadyInCart || popupOnRepeatAdd) {
@@ -754,14 +777,33 @@ export function POS() {
       if (showCustomerDropdown && displayedCustomers.length > 0 && customerSelectedIndex >= 0 && customerSelectedIndex < displayedCustomers.length) {
         selectCustomer(displayedCustomers[customerSelectedIndex]);
       } else {
-        // Walk-in customer: shift focus to product search and open product dropdown
+        // Walk-in customer: if cart has items, focus newly added item's qty; otherwise focus product search
         setShowCustomerDropdown(false);
         setTimeout(() => {
-          productSearchInputRef.current?.focus();
-          productSearchInputRef.current?.select();
-          setShowProductDropdown(true);
-          setProductSelectedIndex(0);
+          if (cart.length > 0) {
+            const targetRow = Math.min(lastAddedRowIndexRef.current ?? cart.length - 1, cart.length - 1);
+            focusBillCell(Math.max(0, targetRow), 'qty');
+          } else {
+            productSearchInputRef.current?.focus();
+            productSearchInputRef.current?.select();
+            setShowProductDropdown(true);
+            setProductSelectedIndex(0);
+          }
         }, 50);
+      }
+    } else if (e.key === 'ArrowLeft') {
+      const input = e.currentTarget;
+      const val = input.value || '';
+      const isAtStartOrAll =
+        val.length === 0 ||
+        (input.selectionStart === 0 && (input.selectionEnd === 0 || input.selectionEnd === val.length));
+      if (isAtStartOrAll) {
+        e.preventDefault();
+        setShowCustomerDropdown(false);
+        setShowProductDropdown(true);
+        setProductSelectedIndex(0);
+        productSearchInputRef.current?.focus();
+        productSearchInputRef.current?.select();
       }
     } else if (e.key === 'Tab') {
       setShowCustomerDropdown(false);
@@ -802,6 +844,20 @@ export function POS() {
       } else if (pricedLines.length > 0) {
         setShowProductDropdown(false);
         focusBillCell(0, 'qty');
+      }
+    } else if (e.key === 'ArrowRight') {
+      const input = e.currentTarget;
+      const val = input.value || '';
+      const isAtEndOrAll =
+        val.length === 0 ||
+        (input.selectionEnd === val.length && (input.selectionStart === val.length || input.selectionStart === 0));
+      if (isAtEndOrAll) {
+        e.preventDefault();
+        setShowProductDropdown(false);
+        setShowCustomerDropdown(true);
+        setCustomerSelectedIndex(0);
+        customerSearchInputRef.current?.focus();
+        customerSearchInputRef.current?.select();
       }
     } else if (e.key === 'Tab') {
       setShowProductDropdown(false);
@@ -923,12 +979,14 @@ export function POS() {
       e.preventDefault();
       if (fieldKey === 'rate') {
         focusBillCell(rowIndex, 'qty');
-      } else if (colIndex < fields.length - 1) {
-        focusBillCell(rowIndex, fields[colIndex + 1]);
-      } else if (rowIndex < pricedLines.length - 1) {
-        focusBillCell(rowIndex + 1, 'qty');
+      } else if (fieldKey === 'qty' || colIndex >= fields.length - 1) {
+        // After filling qty (or at the last field of the row), return focus to product search for next product
+        setShowProductDropdown(true);
+        setProductSelectedIndex(0);
+        productSearchInputRef.current?.focus();
+        productSearchInputRef.current?.select();
       } else {
-        proceedBtnRef.current?.focus();
+        focusBillCell(rowIndex, fields[colIndex + 1]);
       }
     } else if (e.key === 'Escape') {
       productSearchInputRef.current?.focus();
@@ -936,27 +994,71 @@ export function POS() {
     }
   };
 
-  // Global F6 Shortcut: Proceed to Payment / Complete Sale
+  // Global F2 (Focus Qty), F3 (Focus Customer), and F12 / F6 / Ctrl+S (Proceed to Payment / Complete Sale) Shortcuts
+  const shortcutStateRef = useRef({});
+  shortcutStateRef.current = {
+    showPaymentModal,
+    cartLength: cart.length,
+    onProceed: () => handleProceedToPayment(),
+    onComplete: () => completeMutation.mutate(),
+    onFocusQty: () => {
+      if (cart.length === 0) {
+        setMessage('Bill is empty. Scan or search products to begin.');
+        setTimeout(() => setMessage(''), 3000);
+        return;
+      }
+      setShowCustomerDropdown(false);
+      setShowProductDropdown(false);
+      const targetRow = Math.max(0, Math.min(lastAddedRowIndexRef.current ?? cart.length - 1, cart.length - 1));
+      focusBillCell(targetRow, 'qty');
+    },
+    onFocusCustomer: () => {
+      setShowProductDropdown(false);
+      setShowCustomerDropdown(true);
+      setCustomerSelectedIndex(0);
+      setTimeout(() => {
+        customerSearchInputRef.current?.focus();
+        customerSearchInputRef.current?.select();
+      }, 10);
+    },
+  };
+
   useEffect(() => {
     const handler = (e) => {
-      if (e.key === 'F6' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's')) {
+      if (e.key === 'F2') {
         e.preventDefault();
-        if (showPaymentModal) {
-          completeMutation.mutate();
+        const { showPaymentModal: modalOpen, onFocusQty } = shortcutStateRef.current;
+        if (!modalOpen) {
+          onFocusQty();
+        }
+        return;
+      }
+      if (e.key === 'F3') {
+        e.preventDefault();
+        const { showPaymentModal: modalOpen, onFocusCustomer } = shortcutStateRef.current;
+        if (!modalOpen) {
+          onFocusCustomer();
+        }
+        return;
+      }
+      if (e.key === 'F12' || e.key === 'F6' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's')) {
+        e.preventDefault();
+        const { showPaymentModal: modalOpen, cartLength, onProceed, onComplete } = shortcutStateRef.current;
+        if (modalOpen) {
+          onComplete();
           return;
         }
-        if (cart.length > 0) {
-          handleProceedToPayment();
+        if (cartLength > 0) {
+          onProceed();
         } else {
           setMessage('Bill is empty. Scan or search products to begin.');
           setTimeout(() => setMessage(''), 3000);
         }
-        return;
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [cart, showPaymentModal]);
+  }, []);
 
   const updateLine = (key, patch) => setCart((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
@@ -1007,6 +1109,7 @@ export function POS() {
     setHeldId(null);
     setBillDiscount('');
     setBillDiscountMode('amount');
+    setPriceType('normal');
     setPayments([{ payment_method: 'credit', amount: 0, reference_no: '' }]);
     setSplitMode(false);
     setShowPaymentModal(false);
@@ -1015,8 +1118,10 @@ export function POS() {
       searchParams.delete('prebooking_id');
       setSearchParams(searchParams);
     }
-    setShowCustomerDropdown(true);
-    customerSearchInputRef.current?.focus();
+    setShowCustomerDropdown(false);
+    setShowProductDropdown(true);
+    setProductSelectedIndex(0);
+    productSearchInputRef.current?.focus();
   };
 
   const handleProceedToPayment = () => {
@@ -1314,156 +1419,9 @@ export function POS() {
         </Card>
       )}
 
-      {/* 2. SIDE-BY-SIDE: Customer Selection (Left) & Product Selection (Right) */}
+      {/* 2. SIDE-BY-SIDE: Product Selection (Left) & Customer Selection (Right) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 shrink-0">
-        {/* ================= COLUMN 1: Customer Selection ================= */}
-        <div className="relative rounded-2xl border border-[#CBD5E1] bg-white p-3 shadow-2xs">
-          {/* Header */}
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-2">
-              <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#2449C6] border border-[#BFDBFE]">
-                <User size={14} />
-              </div>
-              <h2 className="text-xs font-bold text-[#0B1B45]">Customer Selection</h2>
-            </div>
-            <Link
-              to="/parties"
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gradient-to-r from-[#0B1B45] to-[#2449C6] hover:from-[#142B5C] hover:to-[#315BFF] text-white text-[11px] font-bold shadow-2xs transition-all active:scale-95"
-              title="Add Customer"
-            >
-              <UserPlus size={13} />
-              <span>Add Customer</span>
-            </Link>
-          </div>
-
-          {/* Search field */}
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#94A3B8]" size={14} />
-            <input
-              ref={customerSearchInputRef}
-              type="text"
-              autoFocus
-              placeholder="Search customer by name, phone or code..."
-              value={customerSearch}
-              onFocus={() => {
-                setShowCustomerDropdown(true);
-                setShowProductDropdown(false);
-              }}
-              onClick={() => {
-                setShowCustomerDropdown(true);
-                setShowProductDropdown(false);
-              }}
-              onChange={(e) => {
-                const val = e.target.value;
-                setCustomerSearch(val);
-                setShowCustomerDropdown(true);
-                setCustomerSelectedIndex(0);
-              }}
-              onKeyDown={handleCustomerKeyDown}
-              className={`w-full rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] pl-9 pr-8 py-1.5 text-xs text-[#0B1B45] placeholder:text-[#94A3B8] transition-all focus:bg-white focus:border-[#2449C6] focus:outline-none focus:ring-2 focus:ring-[#2449C6]/15 ${
-                selectedCustomer ? 'border-[#2449C6]/50 bg-[#EFF6FF]/60 font-semibold text-[#0B1B45]' : ''
-              }`}
-            />
-            {(customerSearch || customerId) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCustomerId('');
-                  setCustomerSearch('');
-                  setShowCustomerDropdown(true);
-                  customerSearchInputRef.current?.focus();
-                }}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#0B1B45]"
-              >
-                <X size={13} />
-              </button>
-            )}
-          </div>
-
-          {/* Customer Selection Dropdown Table (Shown only when focused or searching) */}
-          {showCustomerDropdown && (
-            <div
-              ref={customerDropdownRef}
-              className="absolute left-3 right-3 top-[calc(100%-4px)] z-50 rounded-xl border border-[#CBD5E1] bg-white shadow-soft-lg max-h-64 overflow-y-auto overflow-x-hidden touch-auto scrollbar-thin select-auto pointer-events-auto"
-              style={{ WebkitOverflowScrolling: 'touch' }}
-            >
-              <table className="w-full text-xs text-left">
-                <thead className="sticky top-0 bg-[#F1F5F9] border-b border-[#CBD5E1] z-10">
-                  <tr className="text-[#475569] font-bold text-[11px]">
-                    <th className="py-1.5 px-3">Customer Name</th>
-                    <th className="py-1.5 px-3">Phone</th>
-                    <th className="py-1.5 px-3 text-right">Area / Code</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E2E8F0]">
-                  {displayedCustomers.map((c, index) => {
-                    const isSelected = String(c.id) === String(customerId);
-                    const isHighlighted = index === customerSelectedIndex;
-                    const areaCode = `${c.address ? c.address.split(',')[0].trim() : 'Tenkasi'} / C${String(c.id).padStart(3, '0')}`;
-
-                    return (
-                      <tr
-                        key={c.id}
-                        onClick={() => selectCustomer(c)}
-                        onMouseMove={() => {
-                          if (customerSelectedIndex !== index) setCustomerSelectedIndex(index);
-                        }}
-                        className={`cursor-pointer transition-colors ${
-                          isHighlighted
-                            ? 'bg-gradient-to-r from-[#0B1B45] to-[#2449C6] text-white font-bold shadow-2xs'
-                            : isSelected
-                            ? 'bg-[#EFF6FF] font-bold text-[#1D4ED8]'
-                            : 'hover:bg-[#F8FAFC] text-[#0F172A]'
-                        }`}
-                      >
-                        <td className="py-2 px-3 flex items-center gap-2">
-                          {isHighlighted ? (
-                            <CheckCircle2 size={15} className="text-white shrink-0" />
-                          ) : isSelected ? (
-                            <CheckCircle2 size={15} className="text-[#2449C6] shrink-0" />
-                          ) : (
-                            <User size={15} className="text-[#94A3B8] shrink-0" />
-                          )}
-                          <span className="truncate">{c.ledger_name || c.name}</span>
-                        </td>
-                        <td className={`py-2 px-3 ${isHighlighted ? 'text-white/90' : 'text-[#475569]'}`}>{c.phone || '-'}</td>
-                        <td className={`py-2 px-3 text-right font-mono ${isHighlighted ? 'text-white/90 font-bold' : 'text-[#64748B]'}`}>{areaCode}</td>
-                      </tr>
-                    );
-                  })}
-                  {displayedCustomers.length === 0 && (
-                    <tr>
-                      <td colSpan={3} className="py-6 text-center text-ink-muted">
-                        No matching customers found. Press Enter for Walk-in.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {/* Selected Customer pill if customer is active */}
-          {selectedCustomer && (
-            <div className="mt-2 flex items-center justify-between rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] px-3 py-1.5 text-xs font-semibold text-[#1D4ED8]">
-              <div className="flex items-center gap-2 truncate">
-                <CheckCircle2 size={14} className="shrink-0 text-[#2449C6]" />
-                <span className="truncate font-bold text-[#0B1B45] uppercase tracking-wide">
-                  {selectedCustomer.ledger_name || selectedCustomer.name}
-                </span>
-              </div>
-              <div className="flex items-center gap-3 text-xs text-[#2449C6] font-mono shrink-0 ml-2">
-                <span>{selectedCustomer.phone || ''}</span>
-                <span className="text-[#94A3B8]">&bull;</span>
-                <span className="font-semibold text-[#475569]">
-                  {selectedCustomer.address ? selectedCustomer.address.split(',')[0].trim() : 'Tenkasi'}
-                </span>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* ================= COLUMN 2: Product Selection ================= */}
+        {/* ================= COLUMN 1: Product Selection ================= */}
         <div className="relative rounded-2xl border border-[#CBD5E1] bg-white p-3 shadow-2xs">
           {/* Header */}
           <div className="flex items-center justify-between mb-2">
@@ -1614,6 +1572,153 @@ export function POS() {
                   )}
                 </tbody>
               </table>
+            </div>
+          )}
+        </div>
+
+        {/* ================= COLUMN 2: Customer Selection ================= */}
+        <div className="relative rounded-2xl border border-[#CBD5E1] bg-white p-3 shadow-2xs">
+          {/* Header */}
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center gap-2">
+              <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#2449C6] border border-[#BFDBFE]">
+                <User size={14} />
+              </div>
+              <h2 className="text-xs font-bold text-[#0B1B45]">Customer Selection</h2>
+            </div>
+            <Link
+              to="/parties"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gradient-to-r from-[#0B1B45] to-[#2449C6] hover:from-[#142B5C] hover:to-[#315BFF] text-white text-[11px] font-bold shadow-2xs transition-all active:scale-95"
+              title="Add Customer"
+            >
+              <UserPlus size={13} />
+              <span>Add Customer</span>
+            </Link>
+          </div>
+
+          {/* Search field */}
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#94A3B8]" size={14} />
+            <input
+              ref={customerSearchInputRef}
+              type="text"
+              placeholder="Search customer by name, phone or code..."
+              value={customerSearch}
+              onFocus={() => {
+                setShowCustomerDropdown(true);
+                setShowProductDropdown(false);
+              }}
+              onClick={() => {
+                setShowCustomerDropdown(true);
+                setShowProductDropdown(false);
+              }}
+              onChange={(e) => {
+                const val = e.target.value;
+                setCustomerSearch(val);
+                setShowCustomerDropdown(true);
+                setCustomerSelectedIndex(0);
+              }}
+              onKeyDown={handleCustomerKeyDown}
+              className={`w-full rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] pl-9 pr-8 py-1.5 text-xs text-[#0B1B45] placeholder:text-[#94A3B8] transition-all focus:bg-white focus:border-[#2449C6] focus:outline-none focus:ring-2 focus:ring-[#2449C6]/15 ${
+                selectedCustomer ? 'border-[#2449C6]/50 bg-[#EFF6FF]/60 font-semibold text-[#0B1B45]' : ''
+              }`}
+            />
+            {(customerSearch || customerId) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomerId('');
+                  setCustomerSearch('');
+                  setShowCustomerDropdown(true);
+                  changePriceType('normal');
+                  customerSearchInputRef.current?.focus();
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#0B1B45]"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+
+          {/* Customer Selection Dropdown Table (Shown only when focused or searching) */}
+          {showCustomerDropdown && (
+            <div
+              ref={customerDropdownRef}
+              className="absolute left-3 right-3 top-[calc(100%-4px)] z-50 rounded-xl border border-[#CBD5E1] bg-white shadow-soft-lg max-h-64 overflow-y-auto overflow-x-hidden touch-auto scrollbar-thin select-auto pointer-events-auto"
+              style={{ WebkitOverflowScrolling: 'touch' }}
+            >
+              <table className="w-full text-xs text-left">
+                <thead className="sticky top-0 bg-[#F1F5F9] border-b border-[#CBD5E1] z-10">
+                  <tr className="text-[#475569] font-bold text-[11px]">
+                    <th className="py-1.5 px-3">Customer Name</th>
+                    <th className="py-1.5 px-3">Phone</th>
+                    <th className="py-1.5 px-3 text-right">Area / Code</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E2E8F0]">
+                  {displayedCustomers.map((c, index) => {
+                    const isSelected = String(c.id) === String(customerId);
+                    const isHighlighted = index === customerSelectedIndex;
+                    const areaCode = `${c.address ? c.address.split(',')[0].trim() : 'Tenkasi'} / C${String(c.id).padStart(3, '0')}`;
+
+                    return (
+                      <tr
+                        key={c.id}
+                        onClick={() => selectCustomer(c)}
+                        onMouseMove={() => {
+                          if (customerSelectedIndex !== index) setCustomerSelectedIndex(index);
+                        }}
+                        className={`cursor-pointer transition-colors ${
+                          isHighlighted
+                            ? 'bg-gradient-to-r from-[#0B1B45] to-[#2449C6] text-white font-bold shadow-2xs'
+                            : isSelected
+                            ? 'bg-[#EFF6FF] font-bold text-[#1D4ED8]'
+                            : 'hover:bg-[#F8FAFC] text-[#0F172A]'
+                        }`}
+                      >
+                        <td className="py-2 px-3 flex items-center gap-2">
+                          {isHighlighted ? (
+                            <CheckCircle2 size={15} className="text-white shrink-0" />
+                          ) : isSelected ? (
+                            <CheckCircle2 size={15} className="text-[#2449C6] shrink-0" />
+                          ) : (
+                            <User size={15} className="text-[#94A3B8] shrink-0" />
+                          )}
+                          <span className="truncate">{c.ledger_name || c.name}</span>
+                        </td>
+                        <td className={`py-2 px-3 ${isHighlighted ? 'text-white/90' : 'text-[#475569]'}`}>{c.phone || '-'}</td>
+                        <td className={`py-2 px-3 text-right font-mono ${isHighlighted ? 'text-white/90 font-bold' : 'text-[#64748B]'}`}>{areaCode}</td>
+                      </tr>
+                    );
+                  })}
+                  {displayedCustomers.length === 0 && (
+                    <tr>
+                      <td colSpan={3} className="py-6 text-center text-ink-muted">
+                        No matching customers found. Press Enter for Walk-in.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Selected Customer pill if customer is active */}
+          {selectedCustomer && (
+            <div className="mt-2 flex items-center justify-between rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] px-3 py-1.5 text-xs font-semibold text-[#1D4ED8]">
+              <div className="flex items-center gap-2 truncate">
+                <CheckCircle2 size={14} className="shrink-0 text-[#2449C6]" />
+                <span className="truncate font-bold text-[#0B1B45] uppercase tracking-wide">
+                  {selectedCustomer.ledger_name || selectedCustomer.name}
+                </span>
+              </div>
+              <div className="flex items-center gap-3 text-xs text-[#2449C6] font-mono shrink-0 ml-2">
+                <span>{selectedCustomer.phone || ''}</span>
+                <span className="text-[#94A3B8]">&bull;</span>
+                <span className="font-semibold text-[#475569]">
+                  {selectedCustomer.address ? selectedCustomer.address.split(',')[0].trim() : 'Tenkasi'}
+                </span>
+              </div>
             </div>
           )}
         </div>
@@ -2016,7 +2121,7 @@ export function POS() {
           className="col-span-2 sm:flex-1 order-1 sm:order-2 flex items-center justify-center gap-2 px-6 sm:px-10 py-3 sm:py-3 rounded-2xl bg-gradient-to-r from-[#0B1B45] via-[#142B5C] to-[#2449C6] hover:from-[#142B5C] hover:to-[#315BFF] focus:ring-2 focus:ring-[#2449C6]/40 active:scale-95 text-white font-extrabold text-sm shadow-md transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed outline-none"
         >
           <CreditCard size={17} className="shrink-0" />
-          <span className="truncate">{isQuickSale ? 'Quick Checkout (Pay)' : 'Proceed to Payment'}</span>
+          <span className="truncate">{isQuickSale ? 'Quick Checkout (Pay) (F12)' : 'Proceed to Payment (F12)'}</span>
           <ChevronRight size={17} className="shrink-0" />
         </button>
 
@@ -2051,6 +2156,18 @@ export function POS() {
       {/* 6. STATUS FOOTER BAR */}
       <div className="flex items-center justify-between text-xs text-[#64748B] pt-1 border-t border-[#CBD5E1] shrink-0">
         <div className="flex items-center gap-2">
+          <span>
+            <kbd className="font-bold text-[#0B1B45] bg-white px-1.5 py-0.5 rounded border border-[#CBD5E1]">F2</kbd> : Qty
+          </span>
+          <span>|</span>
+          <span>
+            <kbd className="font-bold text-[#0B1B45] bg-white px-1.5 py-0.5 rounded border border-[#CBD5E1]">F3</kbd> : Customer
+          </span>
+          <span>|</span>
+          <span>
+            <kbd className="font-bold text-[#0B1B45] bg-white px-1.5 py-0.5 rounded border border-[#CBD5E1]">F12</kbd> : Payment
+          </span>
+          <span>|</span>
           <span>
             <kbd className="font-bold text-[#0B1B45] bg-white px-1.5 py-0.5 rounded border border-[#CBD5E1]">F6</kbd> : Save
           </span>
@@ -2098,7 +2215,19 @@ export function POS() {
         />
       )}
 
-      {printingInvoiceId && <PrintPreviewModal invoiceId={printingInvoiceId} onClose={() => setPrintingInvoiceId(null)} />}
+      {printingInvoiceId && (
+        <PrintPreviewModal
+          invoiceId={printingInvoiceId}
+          onClose={() => {
+            setPrintingInvoiceId(null);
+            setTimeout(() => {
+              setShowProductDropdown(true);
+              setProductSelectedIndex(0);
+              productSearchInputRef.current?.focus();
+            }, 50);
+          }}
+        />
+      )}
       {showImageSearch && (
         <ImageSearchModal
           onClose={() => setShowImageSearch(false)}
@@ -2133,6 +2262,17 @@ export function POS() {
         isOpen={showKeyboardShortcuts}
         onClose={() => setShowKeyboardShortcuts(false)}
       />
+
+      {/* Floating Side Icon for Keyboard Shortcuts */}
+      <button
+        type="button"
+        onClick={() => setShowKeyboardShortcuts(true)}
+        title="Keyboard Shortcuts"
+        aria-label="Keyboard Shortcuts"
+        className="fixed right-4 bottom-12 z-40 flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[#0B1B45] to-[#2449C6] text-white shadow-lg ring-2 ring-white/80 hover:scale-105 hover:from-[#142B5C] hover:to-[#315BFF] active:scale-95 transition-all cursor-pointer"
+      >
+        <Keyboard size={20} />
+      </button>
     </div>
   );
 }
@@ -2186,13 +2326,19 @@ function PaymentModal({
   const singleMethod = payments[0]?.payment_method || (!hasCustomer ? 'cash' : 'credit');
   const singleAmount = payments[0]?.amount ?? grandTotal;
   const amountInputRef = useRef(null);
+  const singleTabBtnRef = useRef(null);
+  const splitTabBtnRef = useRef(null);
 
   const handleMethodKeyDown = (e, currentKey) => {
     const keys = PAYMENT_METHODS.map((m) => m.key);
     const currentIndex = keys.indexOf(currentKey);
     if (currentIndex === -1) return;
 
-    if (e.key === 'ArrowRight') {
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      e.stopPropagation();
+      singleTabBtnRef.current?.focus();
+    } else if (e.key === 'ArrowRight') {
       e.preventDefault();
       e.stopPropagation();
       const nextIndex = (currentIndex + 1) % keys.length;
@@ -2226,12 +2372,34 @@ function PaymentModal({
     }
   };
 
-  useEffect(() => {
-    if (!splitMode) {
-      setTimeout(() => {
-        document.getElementById(`pay-method-${singleMethod}`)?.focus();
-      }, 60);
+  const handleSplitInputKeyDown = (e, idx) => {
+    if (e.key === 'ArrowDown' || e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (idx < PAYMENT_METHODS.length - 1) {
+        const nextEl = document.getElementById(`split-input-${PAYMENT_METHODS[idx + 1].key}`);
+        nextEl?.focus();
+        nextEl?.select();
+      } else {
+        document.getElementById('pay-now-submit-btn')?.focus();
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (idx > 0) {
+        const prevEl = document.getElementById(`split-input-${PAYMENT_METHODS[idx - 1].key}`);
+        prevEl?.focus();
+        prevEl?.select();
+      } else {
+        splitTabBtnRef.current?.focus();
+      }
     }
+  };
+
+  useEffect(() => {
+    setTimeout(() => {
+      singleTabBtnRef.current?.focus();
+    }, 60);
   }, []);
 
   const setSingleAmount = (raw) => {
@@ -2271,16 +2439,44 @@ function PaymentModal({
 
         <div className="mb-2 flex overflow-hidden rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] p-0.5 text-xs">
           <button
+            ref={singleTabBtnRef}
             type="button"
             onClick={() => toggleSplit(false)}
-            className={`flex-1 rounded-md px-3 py-1 font-bold transition-all ${!splitMode ? 'bg-white shadow-2xs text-[#0B1B45]' : 'text-[#64748B]'}`}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                e.stopPropagation();
+                toggleSplit(true);
+                setTimeout(() => splitTabBtnRef.current?.focus(), 10);
+              } else if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                e.stopPropagation();
+                document.getElementById(`pay-method-${singleMethod}`)?.focus();
+              }
+            }}
+            className={`flex-1 rounded-md px-3 py-1 font-bold transition-all focus:outline-none focus:ring-2 focus:ring-[#2449C6] ${!splitMode ? 'bg-white shadow-2xs text-[#0B1B45]' : 'text-[#64748B]'}`}
           >
             Single Payment
           </button>
           <button
+            ref={splitTabBtnRef}
             type="button"
             onClick={() => toggleSplit(true)}
-            className={`flex-1 rounded-md px-3 py-1 font-bold transition-all ${splitMode ? 'bg-white shadow-2xs text-[#0B1B45]' : 'text-[#64748B]'}`}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                e.stopPropagation();
+                toggleSplit(false);
+                setTimeout(() => singleTabBtnRef.current?.focus(), 10);
+              } else if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                e.stopPropagation();
+                const firstSplit = document.getElementById(`split-input-${PAYMENT_METHODS[0].key}`);
+                firstSplit?.focus();
+                firstSplit?.select();
+              }
+            }}
+            className={`flex-1 rounded-md px-3 py-1 font-bold transition-all focus:outline-none focus:ring-2 focus:ring-[#2449C6] ${splitMode ? 'bg-white shadow-2xs text-[#0B1B45]' : 'text-[#64748B]'}`}
           >
             Split Payment
           </button>
@@ -2324,10 +2520,11 @@ function PaymentModal({
           </>
         ) : (
           <div className="mb-2 flex flex-col gap-1.5">
-            {PAYMENT_METHODS.map((m) => (
+            {PAYMENT_METHODS.map((m, idx) => (
               <div key={m.key} className="flex items-center justify-between gap-2">
                 <span className="w-14 text-xs font-bold text-ink">{m.label}</span>
                 <input
+                  id={`split-input-${m.key}`}
                   type="text"
                   inputMode="decimal"
                   placeholder="0.00"
@@ -2338,6 +2535,7 @@ function PaymentModal({
                       setSplitAmount(m.key, val);
                     }
                   }}
+                  onKeyDown={(e) => handleSplitInputKeyDown(e, idx)}
                   className="input flex-1 text-right text-xs py-1 font-semibold"
                 />
               </div>
@@ -2380,11 +2578,12 @@ function PaymentModal({
         <div className="flex justify-end gap-2 pt-2 border-t border-border-soft">
           <Button variant="secondary" size="sm" onClick={onBack} disabled={isPending}>Back</Button>
           <Button
+            id="pay-now-submit-btn"
             size="sm"
             onClick={onPay}
             disabled={isPending || blockedNoCustomer || !isValid || (splitMode && (paymentsTotal > grandTotal + 0.009 || paymentsTotal <= 0))}
           >
-            {isPending ? 'Processing…' : 'Pay Now (F6)'}
+            {isPending ? 'Processing…' : 'Pay Now (F12 / F6)'}
           </Button>
         </div>
       </div>

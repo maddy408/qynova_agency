@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, Alert, Platform, Modal } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { itemsApi, categoriesApi, stockUnitsApi } from '../../api/catalog';
@@ -14,6 +14,11 @@ import { ThermalReceiptModal } from './ThermalReceiptModal';
 import { HeldBillsModal } from './HeldBillsModal';
 import { resolveSellingPrice, priceLine, computeBillDiscountAmount, applyBillDiscountToLines } from '../../utils/pricing';
 import { colors } from '../../theme/colors';
+
+function normalizePricingType(rawType) {
+  const t = String(rawType || '').trim().toLowerCase();
+  return t || 'normal';
+}
 
 function newLine(item, priceType) {
   return {
@@ -94,14 +99,27 @@ export function POSScreen() {
 
   const activePricingLabel = (pricingTypesList.find((p) => p.code === priceType) || { name: 'Normal' }).name;
 
-  // Selecting a customer auto-applies their configured pricing type and re-prices cart items.
+  const changePriceType = (nextType) => {
+    setPriceType(nextType);
+    setCart((prev) => prev.map((l) => (l.item ? { ...l, rate: resolveSellingPrice(l.item, l.unit_id, nextType).rate } : l)));
+  };
+
+  // Selecting a customer auto-applies their configured pricing type and
+  // recalculates existing cart rates, guarded by !heldId so resumed held
+  // bills preserve saved rates.
+  const prevCustomerIdRef = useRef(null);
   useEffect(() => {
-    if (selectedCustomer?.pricing_type) {
-      const nextPt = selectedCustomer.pricing_type;
-      setPriceType(nextPt);
-      setCart((prev) => prev.map((l) => ({ ...l, rate: resolveSellingPrice(l.item, l.unit_id, nextPt).rate })));
+    if (heldId) {
+      prevCustomerIdRef.current = customerId ? String(customerId) : null;
+      return;
     }
-  }, [selectedCustomer]);
+    if (selectedCustomer) {
+      changePriceType(normalizePricingType(selectedCustomer.pricing_type));
+    } else if (prevCustomerIdRef.current && !customerId) {
+      changePriceType('normal');
+    }
+    prevCustomerIdRef.current = customerId ? String(customerId) : null;
+  }, [selectedCustomer, customerId, heldId]);
 
   const isLocalBilling = billingFormat === 'local';
   const allowLocalFree = freeQtyQuery.data ? Number(freeQtyQuery.data.allow_local_free_qty) === 1 : true;
@@ -257,6 +275,7 @@ export function POSScreen() {
     setBillDiscountValue('');
     setCustomerId(null);
     setHeldId(null);
+    setPriceType('normal');
     setCustomerSearch('');
     setCustomerDropdownOpen(false);
     setCartVisible(false);
@@ -429,8 +448,7 @@ export function POSScreen() {
                   <TouchableOpacity
                     style={[styles.customerOption, active && styles.customerOptionActive]}
                     onPress={() => {
-                      setPriceType(pt.code);
-                      setCart((prev) => prev.map((l) => ({ ...l, rate: resolveSellingPrice(l.item, l.unit_id, pt.code).rate })));
+                      changePriceType(pt.code);
                       setPriceTypeModalVisible(false);
                     }}
                   >
@@ -455,6 +473,7 @@ export function POSScreen() {
               setCustomerSearch('');
               setCustomerDropdownOpen(false);
               setCartVisible(false);
+              changePriceType('normal');
             }}
           >
             <Text style={!customerId ? styles.customerChipTextActive : styles.customerChipText}>Walk-in</Text>
